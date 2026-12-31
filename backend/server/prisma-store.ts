@@ -104,6 +104,17 @@ export function prismaStore(): Store {
       await tx.staff.update({ where: { id }, data: { active: false } });
       return 'ok' as const;
     }),
+    async saveReview(review) {
+      const { businessId, customerId } = review;
+      await db.review.upsert({ where: { businessId_customerId: { businessId, customerId } }, create: review, update: review });
+    },
+    async deleteReview(businessId, customerId) { return (await db.review.deleteMany({ where: { businessId, customerId } })).count === 1; },
+    listReviews: (businessId) => db.review.findMany({ where: { businessId }, orderBy: { updatedAt: 'desc' } }),
+    async addFavorite(userId, businessId) {
+      await db.favorite.upsert({ where: { userId_businessId: { userId, businessId } }, create: { userId, businessId }, update: {} });
+    },
+    async removeFavorite(userId, businessId) { await db.favorite.deleteMany({ where: { userId, businessId } }); },
+    async listFavorites(userId) { return (await db.favorite.findMany({ where: { userId } })).map((f) => f.businessId); },
     async updateItem(item) { await db.item.update({ where: { id: item.id }, data: { ...item, searchText: searchText(item) } }); },
     async deleteItem(businessId, id) { return (await db.item.deleteMany({ where: { businessId, id } })).count === 1; },
     async searchItems(query, city, limit) {

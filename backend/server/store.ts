@@ -2,7 +2,7 @@ import type { Challenge } from './sms-code.ts';
 import type { BusinessData } from '../../shared/domain/accounts.ts';
 import { monthKey, type PlanId } from '../../shared/domain/plans.ts';
 import type { OrderStatus } from '../../shared/domain/activity.ts';
-import type { Order, ServiceBooking } from '../../shared/domain/records.ts';
+import type { Order, Review, ServiceBooking } from '../../shared/domain/records.ts';
 import { assignStaff, type StaffMember } from '../../shared/domain/staff.ts';
 import { searchable, type Item, type ItemData, type SearchResult } from '../../shared/domain/catalog.ts';
 
@@ -64,6 +64,13 @@ export interface Store {
   listStaff(businessId: string): Promise<StaffMember[]>;
   /** 'busy': tiene turnos agendados desde `now`. */
   removeStaff(businessId: string, id: string, now: Date): Promise<'ok' | 'busy' | 'missing'>;
+  /** Una reseña por cliente y comercio: guardar de nuevo la reemplaza. */
+  saveReview(review: Review): Promise<void>;
+  deleteReview(businessId: string, customerId: string): Promise<boolean>;
+  listReviews(businessId: string): Promise<Review[]>;
+  addFavorite(userId: string, businessId: string): Promise<void>;
+  removeFavorite(userId: string, businessId: string): Promise<void>;
+  listFavorites(userId: string): Promise<string[]>;
   getChallenge(phone: string, purpose: Purpose): Promise<StoredChallenge | null>;
   saveChallenge(phone: string, purpose: Purpose, challenge: StoredChallenge): Promise<void>;
   /** Solo guarda si nadie más la modificó; devuelve false en caso contrario. */
@@ -85,6 +92,8 @@ export function memoryStore(): Store {
   const booked = (businessId: string, month: string) => [...bookings.values()]
     .filter((b) => b.businessId === businessId && b.status !== 'cancelled' && monthKey(b.startsAt) === month).length;
   const audit: object[] = [];
+  const reviews = new Map<string, Review>();
+  const favorites = new Map<string, Set<string>>();
   const staff = new Map<string, StaffMember & { active: boolean }>();
   const sameTime = (booking: ServiceBooking, startsAt: Date) => [...bookings.values()].filter((b) =>
     b.id !== booking.id && b.businessId === booking.businessId && b.status !== 'cancelled' &&
@@ -194,6 +203,12 @@ export function memoryStore(): Store {
       staff.set(id, { ...member, active: false });
       return 'ok';
     },
+    async saveReview(review) { reviews.set(`${review.businessId}:${review.customerId}`, review); },
+    async deleteReview(businessId, customerId) { return reviews.delete(`${businessId}:${customerId}`); },
+    async listReviews(businessId) { return [...reviews.values()].filter((r) => r.businessId === businessId); },
+    async addFavorite(userId, businessId) { favorites.set(userId, (favorites.get(userId) ?? new Set()).add(businessId)); },
+    async removeFavorite(userId, businessId) { favorites.get(userId)?.delete(businessId); },
+    async listFavorites(userId) { return [...(favorites.get(userId) ?? [])]; },
     async getChallenge(phone, purpose) { return challenges.get(`${purpose}:${phone}`) ?? null; },
     async saveChallenge(phone, purpose, challenge) { challenges.set(`${purpose}:${phone}`, challenge); },
     async updateChallenge(phone, purpose, previous, next) {

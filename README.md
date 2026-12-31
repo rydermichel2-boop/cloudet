@@ -62,6 +62,10 @@ npm run db:migrate
 | GET /api/staff?itemId= | | Sí |
 | GET y POST /api/me/staff | name | Comercio Premium |
 | DELETE /api/me/staff/:id | | Comercio |
+| GET /api/businesses/:slug/reviews | | Sí |
+| PUT y DELETE /api/businesses/:slug/review | rating (1 a 5), comment | Quien compró o se atendió |
+| GET /api/favorites | | Sí |
+| PUT y DELETE /api/favorites/:slug | | Sí |
 | PATCH /api/admin/businesses/:slug | sellerLimit (5 a 1000) | Dueño de la app |
 | GET /api/bookings · GET /api/me/bookings | turnos propios · turnos recibidos | Sí · Comercio |
 | PUT /api/bookings/:id | startsAt | Comprador o comercio |
@@ -91,3 +95,8 @@ La sesión va en `Authorization: Bearer <token>` y dura hasta cerrar sesión o c
 - Los empleados son los vendedores: hasta 5, y el dueño de la app (`ADMIN_PHONES`) puede ampliar el tope de un comercio; queda en `AuditLog`. Todavía no tienen usuario propio ni hay sucursales.
 - Nadie puede comprar ni reservar en su propio comercio. El comercio ve el teléfono de quien compra o reserva.
 - Todavía no hay avisos, cupones ni reseñas.
+
+### Reseñas y favoritos
+
+- Reseña quien tiene un pedido entregado o un turno terminado en ese comercio. Una por cliente, se puede editar o borrar.
+- No se muestra quién la escribió. Los favoritos son comercios.

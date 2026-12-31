@@ -5,6 +5,7 @@ import { upgradeToBusiness } from '../../shared/domain/accounts.ts';
 import { searchable, type Item, type ItemKind } from '../../shared/domain/catalog.ts';
 import { effectivePlan, PLANS } from '../../shared/domain/plans.ts';
 import { activityRoutes, type Route } from './activity-routes.ts';
+import { socialRoutes } from './social-routes.ts';
 import { createChallenge, verifyCode } from './sms-code.ts';
 import { DuplicateError, type Purpose, type Store, type User } from './store.ts';
 import * as check from './validate.ts';
@@ -98,6 +99,7 @@ export function createApp({ store, secret, sendSms, now = () => new Date(), admi
   };
 
   const routes: Record<string, Route> = {
+    ...socialRoutes({ store, now, readBody, requireUser }),
     ...activityRoutes({ store, now, readBody, requireUser, requireBusiness }),
 
     'GET /api/health': async () => [200, { ok: true }],
@@ -246,7 +248,7 @@ export function createApp({ store, secret, sendSms, now = () => new Date(), admi
     let result: [number, unknown];
     try {
       const path = request.url?.split('?')[0] ?? '';
-      const [, base, id, action = ''] = path.match(/^(\/api\/(?:me\/items|me\/staff|admin\/businesses|orders|bookings))\/([\w-]+)(\/status)?$/) ?? [];
+      const [, base, id, action = ''] = path.match(/^(\/api\/(?:me\/items|me\/staff|admin\/businesses|orders|bookings|favorites|businesses))\/([\w-]+)(\/status|\/reviews?)?$/) ?? [];
       const route = routes[`${request.method} ${id ? `${base}/:id${action}` : path}`];
       result = route ? await route(request, id ?? '') : [404, { error: 'No existe esa ruta.' }];
     } catch (error) {

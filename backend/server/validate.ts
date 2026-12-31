@@ -69,3 +69,12 @@ export function futureDate(body: Record<string, unknown>, key: string, now: Date
   }
   return date;
 }
+
+export function review(body: Record<string, unknown>): { rating: number; comment: string } {
+  const { rating, comment = '' } = body;
+  if (typeof rating !== 'number' || !Number.isInteger(rating) || rating < 1 || rating > 5) {
+    throw new HttpError(400, 'Elegí de 1 a 5 estrellas.');
+  }
+  if (typeof comment !== 'string' || comment.length > 1000) throw new HttpError(400, 'El comentario es demasiado largo.');
+  return { rating, comment: comment.trim() };
+}

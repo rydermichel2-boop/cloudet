@@ -11,3 +11,7 @@ export interface ServiceBooking {
   itemId: string; name: string; priceArs: number; startsAt: Date; createdAt: Date;
   staffId: string | null; staffName: string | null;
 }
+
+export interface Review {
+  businessId: string; customerId: string; rating: number; comment: string; updatedAt: Date;
+}
