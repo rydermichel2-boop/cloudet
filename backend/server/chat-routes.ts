@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { matchContacts, normalizePhone } from '../../shared/domain/accounts.ts';
 import type { Message } from '../../shared/domain/extras.ts';
 import type { Route } from './activity-routes.ts';
-import { query, requireAdmin, type Context } from './context.ts';
+import { query, type Context } from './context.ts';
 import { decrypt, encrypt } from './crypto.ts';
 import * as check from './validate.ts';
 import { HttpError } from './validate.ts';
@@ -97,11 +97,6 @@ export function chatRoutes(context: Context): Record<string, Route> {
         id: randomUUID(), reporterId: user.id, reportedId: reported.id, reason: check.text(body, 'reason', 1000), createdAt: now(),
       });
       return [201, { ok: true }];
-    },
-
-    'GET /api/admin/reports': async (request) => {
-      await requireAdmin(context, request);
-      return [200, { reports: await store.table('report').list() }];
     },
 
     // Sin esto, un comercio no tiene cómo enterarse de quién le escribió.

@@ -1,5 +1,6 @@
 export interface Me {
   id: string; phone: string; email: string; type: 'person' | 'business';
+  isAdmin: boolean;
   business: { businessName: string; slug: string; category: string; address: string; city: string } | null;
 }
 
@@ -36,6 +37,7 @@ export const api = {
   get: <T = any>(path: string) => request('GET', path).then((r) => r.json() as Promise<T>),
   post: <T = any>(path: string, body?: object) => request('POST', path, body).then((r) => r.json() as Promise<T>),
   put: <T = any>(path: string, body?: object) => request('PUT', path, body).then((r) => r.json() as Promise<T>),
+  patch: <T = any>(path: string, body?: object) => request('PATCH', path, body).then((r) => r.json() as Promise<T>),
   del: (path: string) => request('DELETE', path).then((r) => r.json()),
   /** Descarga archivos que necesitan la sesión (CSV, calendario). */
   async download(path: string, filename: string) {

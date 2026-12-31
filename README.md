@@ -15,7 +15,7 @@ El servidor cubre lo que figura abajo. Hay pantallas web (React y Vite); todaví
 - Los contactos guardados sin código de país (+54) todavía no se reconocen.
 
 ## Falta
-App móvil, panel web del dueño de la app, Getnet, avisos push, mapa, chat en tiempo real (Socket.IO), proveedor de SMS,
+App móvil, Getnet, avisos push, mapa, chat en tiempo real (Socket.IO), proveedor de SMS,
 tipos compartidos con Zod, Redis y despliegue en el VPS.
 
 ## Etapa 1: base, API y registro
@@ -30,6 +30,8 @@ export AUTH_SECRET=$(openssl rand -hex 32) MESSAGE_ENCRYPTION_KEY=$(openssl rand
 SMS_MODE=console npm run dev   # API en el puerto 3000
 npm run web                    # en otra terminal: http://localhost:5173
 ```
+
+Para ver el panel de administración en la web, definí `ADMIN_PHONES` (con +54) antes de `npm run dev` y entrá con ese número.
 
 Sin `DATABASE_URL` los datos se guardan en memoria. El código SMS se muestra en la consola.
 
@@ -139,7 +141,7 @@ La sesión va en `Authorization: Bearer <token>` y dura hasta cerrar sesión o c
 | GET /api/contacts · PUT /api/contacts/:slug | agregar un comercio |
 | PUT, DELETE /api/blocks/:userId | |
 | POST /api/reports | userId, reason |
-| GET /api/admin/reports | dueño de la app |
+| GET /api/admin/reports · /api/admin/businesses · /api/admin/featured | dueño de la app |
 | POST /api/messages | to, y text o image (base64) con mime; JPG, PNG o WebP hasta 2 MB |
 | GET /api/messages?with=userId | últimos 100 |
 | GET /api/conversations | con quién hay mensajes |

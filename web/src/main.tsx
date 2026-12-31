@@ -5,6 +5,7 @@ import { StrictMode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, hasToken, session, type Me } from './api.ts';
 import { Account } from './pages/account.tsx';
+import { Admin } from './pages/admin.tsx';
 import { Activity } from './pages/activity.tsx';
 import { Auth } from './pages/auth.tsx';
 import { Business } from './pages/business.tsx';
@@ -47,7 +48,7 @@ function App() {
   if (!me) return <Auth onDone={refresh} />;
 
   const links = [['', 'Buscar'], ['actividad', 'Mi actividad'], ['mensajes', 'Mensajes'],
-    ...(me.business ? [['recibidos', 'Recibidos'], ['comercio', 'Mi comercio']] : []), ['cuenta', 'Mi cuenta']];
+    ...(me.business ? [['recibidos', 'Recibidos'], ['comercio', 'Mi comercio']] : []), ['cuenta', 'Mi cuenta'], ...(me.isAdmin ? [['admin', 'Administración']] : [])];
   return (
     <>
       <header className="top">
@@ -60,6 +61,7 @@ function App() {
           : page === 'mensajes' ? <Messages me={me} withId={param} />
           : page === 'comercio' ? <Business me={me} tab={param} />
           : page === 'cuenta' ? <Account me={me} refresh={refresh} leave={leave} />
+          : page === 'admin' && me.isAdmin ? <Admin tab={param} />
           : page === 'local' && param ? <Shop key={param} slug={param} cart={cart} setCart={setCart} />
           : <Search cart={cart} setCart={setCart} last={last} setLast={setLast} />}
       </main>

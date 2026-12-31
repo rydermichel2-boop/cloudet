@@ -7,6 +7,7 @@ import { effectivePlan, PLANS } from '../../shared/domain/plans.ts';
 import { activityRoutes, type Route } from './activity-routes.ts';
 import { socialRoutes } from './social-routes.ts';
 import { chatRoutes } from './chat-routes.ts';
+import { adminRoutes } from './admin-routes.ts';
 import { commerceRoutes } from './commerce-routes.ts';
 import { planRoutes } from './plan-routes.ts';
 import { featuredStatus } from '../../shared/domain/extras.ts';
@@ -101,12 +102,13 @@ export function createApp({ store, secret, sendSms, now = () => new Date(), admi
 
   const profile = async (user: User) => {
     const business = await store.findBusinessByOwner(user.id);
-    return { id: user.id, phone: user.phone, email: user.email, type: business ? 'business' : 'person', business };
+    return { id: user.id, phone: user.phone, email: user.email, type: business ? 'business' : 'person', business, isAdmin: adminPhones.includes(user.phone) };
   };
 
   const context = { store, now, readBody, requireUser, requireBusiness, adminPhones, messageKey };
 
   const routes: Record<string, Route> = {
+    ...adminRoutes(context),
     ...chatRoutes(context),
     ...commerceRoutes(context),
     ...planRoutes(context),

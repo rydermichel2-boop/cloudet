@@ -53,6 +53,7 @@ export function prismaStore(connectionString = process.env.DATABASE_URL): Store 
     close: () => db.$disconnect(),
     table: table as Store['table'],
     async addAudit(adminId, action, businessId) { await db.auditLog.create({ data: { adminId, action, businessId } }); },
+    listBusinesses: () => db.business.findMany({ orderBy: { businessName: 'asc' } }) as Promise<Business[]>,
     listPaidBusinesses: () => db.business.findMany({ where: { plan: { not: 'free' } } }) as Promise<Business[]>,
     createUser: (data) => unique(db.user.create({ data })),
     findUserByPhone: (phone) => db.user.findUnique({ where: { phone } }),

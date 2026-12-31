@@ -74,3 +74,26 @@ test('base: página del comercio con sus ítems y sin datos privados', async (t)
   assert.equal((await app.call('GET', '/api/businesses/local')).status, 401);
   assert.equal((await app.call('GET', '/api/businesses/no-existe', undefined, owner)).status, 404);
 });
+
+test('base: panel del dueño de la app', async (t) => {
+  const app = await setup();
+  t.after(() => app.server.close());
+  const owner = (await app.register('+5491100000001', 'a@x.com')).data.token;
+  const admin = (await app.register('+5491100000003', 'c@x.com')).data.token;
+  await app.call('POST', '/api/me/business', shop, owner);
+  await app.call('POST', '/api/me/featured', { days: 7 }, owner);
+  const adminId = (await app.call('GET', '/api/me', undefined, admin)).data.id;
+  await app.call('POST', '/api/reports', { userId: adminId, reason: 'Spam' }, owner);
+
+  for (const path of ['businesses', 'featured', 'reports']) {
+    assert.equal((await app.call('GET', `/api/admin/${path}`, undefined, owner)).status, 403);
+  }
+  assert.equal((await app.call('GET', '/api/me', undefined, owner)).data.isAdmin, false);
+  assert.equal((await app.call('GET', '/api/me', undefined, admin)).data.isAdmin, true);
+  const [business] = (await app.call('GET', '/api/admin/businesses', undefined, admin)).data.businesses;
+  assert.deepEqual([business.plan, business.phone, business.sellerLimit], ['free', '+5491100000001', 5]);
+  const [featured] = (await app.call('GET', '/api/admin/featured', undefined, admin)).data.featured;
+  assert.deepEqual([featured.businessName, featured.totalArs], ['Local', 2520]);
+  const [report] = (await app.call('GET', '/api/admin/reports', undefined, admin)).data.reports;
+  assert.deepEqual([report.reason, report.reporter.businessName, report.reported.phone], ['Spam', 'Local', '+5491100000003']);
+});

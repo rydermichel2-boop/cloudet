@@ -37,6 +37,7 @@ export interface Store {
   table<K extends keyof Tables>(name: K): Table<Tables[K]>;
   addAudit(adminId: string, action: string, businessId: string): Promise<void>;
   listPaidBusinesses(): Promise<Business[]>;
+  listBusinesses(): Promise<Business[]>;
   createUser(user: User): Promise<void>;
   findUserByPhone(phone: string): Promise<User | null>;
   findUserById(id: string): Promise<User | null>;
@@ -126,6 +127,7 @@ export function memoryStore(): Store {
   return {
     table: table as Store['table'],
     async addAudit(adminId, action, businessId) { audit.push({ adminId, action, businessId }); },
+    async listBusinesses() { return [...businesses.values()].sort((a, b) => a.businessName.localeCompare(b.businessName, 'es')); },
     async listPaidBusinesses() { return [...businesses.values()].filter((b) => b.plan !== 'free'); },
     async createUser(user) {
       for (const other of users.values()) {
