@@ -50,6 +50,19 @@ TEST_DATABASE_URL=postgresql://usuario:clave@localhost:5432/tousapp_test npm run
 
 Prisma usa el adaptador `pg` (`engineType = "client"`), sin motor de consultas binario.
 
+### Probar en el VPS con Docker
+
+Es un entorno de prueba: el SMS es simulado (los códigos se ven en los registros) y la web solo escucha en el propio servidor. No la abras a internet así.
+
+```bash
+cp .env.example .env   # completá POSTGRES_PASSWORD, AUTH_SECRET, MESSAGE_ENCRYPTION_KEY y ADMIN_PHONES
+docker compose up -d --build
+docker compose logs -f api                        # códigos SMS
+ssh -L 8080:localhost:8080 usuario@tu-servidor    # desde tu compu; después abrí http://localhost:8080
+```
+
+Los datos quedan en el volumen `db-data`. `docker compose down -v` los borra. Todavía no hay copias de seguridad automáticas.
+
 ### Rutas
 
 | Método y ruta | Datos | Sesión |
