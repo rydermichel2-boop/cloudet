@@ -46,3 +46,26 @@ export function item(body: Record<string, unknown>): ItemData {
   if (typeof description !== 'string' || description.length > 1000) throw new HttpError(400, 'Revisá el campo "description".');
   return { kind, name: text(body, 'name'), description: description.trim(), priceArs };
 }
+
+export function orderLines(body: Record<string, unknown>): { itemId: string; quantity: number }[] {
+  const invalid = () => new HttpError(400, 'Revisá los productos del pedido.');
+  const { items } = body;
+  if (!Array.isArray(items) || items.length < 1 || items.length > 30) throw invalid();
+  const lines = items.map((line: any) => {
+    const { itemId, quantity } = line ?? {};
+    if (typeof itemId !== 'string' || !Number.isInteger(quantity) || quantity < 1 || quantity > 99) throw invalid();
+    return { itemId, quantity: quantity as number };
+  });
+  if (new Set(lines.map((l) => l.itemId)).size !== lines.length) throw invalid();
+  return lines;
+}
+
+/** Fecha ISO con zona horaria explícita y posterior a ahora. */
+export function futureDate(body: Record<string, unknown>, key: string, now: Date): Date {
+  const value = text(body, key, 40);
+  const date = new Date(value);
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/.test(value) || !(date.getTime() > now.getTime())) {
+    throw new HttpError(400, 'Elegí una fecha y hora futura.');
+  }
+  return date;
+}

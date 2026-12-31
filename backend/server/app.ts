@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import { upgradeToBusiness } from '../../shared/domain/accounts.ts';
 import { searchable, type Item, type ItemKind } from '../../shared/domain/catalog.ts';
 import { effectivePlan, PLANS } from '../../shared/domain/plans.ts';
+import { activityRoutes, type Route } from './activity-routes.ts';
 import { createChallenge, verifyCode } from './sms-code.ts';
 import { DuplicateError, type Purpose, type Store, type User } from './store.ts';
 import * as check from './validate.ts';
@@ -94,7 +95,9 @@ export function createApp({ store, secret, sendSms, now = () => new Date() }: De
     return { id: user.id, phone: user.phone, email: user.email, type: business ? 'business' : 'person', business };
   };
 
-  const routes: Record<string, (request: IncomingMessage, id: string) => Promise<[number, unknown]>> = {
+  const routes: Record<string, Route> = {
+    ...activityRoutes({ store, now, readBody, requireUser, requireBusiness }),
+
     'GET /api/health': async () => [200, { ok: true }],
 
     'POST /api/auth/sms': async (request) => {
@@ -227,8 +230,8 @@ export function createApp({ store, secret, sendSms, now = () => new Date() }: De
     let result: [number, unknown];
     try {
       const path = request.url?.split('?')[0] ?? '';
-      const id = path.match(/^\/api\/me\/items\/([\w-]+)$/)?.[1];
-      const route = routes[`${request.method} ${id ? '/api/me/items/:id' : path}`];
+      const [, base, id, action = ''] = path.match(/^(\/api\/(?:me\/items|orders|bookings))\/([\w-]+)(\/status)?$/) ?? [];
+      const route = routes[`${request.method} ${id ? `${base}/:id${action}` : path}`];
       result = route ? await route(request, id ?? '') : [404, { error: 'No existe esa ruta.' }];
     } catch (error) {
       if (error instanceof HttpError) result = [error.status, { error: error.message }];

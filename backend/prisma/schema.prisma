@@ -67,3 +67,32 @@ model SmsChallenge {
 
   @@id([phone, purpose])
 }
+
+model Order {
+  id         String   @id
+  businessId String
+  customerId String
+  status     String
+  lines      Json
+  totalArs   Int
+  createdAt  DateTime @default(now())
+
+  @@index([businessId])
+  @@index([customerId])
+}
+
+model Booking {
+  id         String   @id
+  businessId String
+  customerId String
+  itemId     String
+  name       String
+  priceArs   Int
+  startsAt   DateTime
+  month      String
+  status     String
+  createdAt  DateTime @default(now())
+
+  @@index([businessId, month])
+  @@index([customerId])
+}

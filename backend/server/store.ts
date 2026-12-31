@@ -1,12 +1,16 @@
 import type { Challenge } from './sms-code.ts';
 import type { BusinessData } from '../../shared/domain/accounts.ts';
-import type { PlanId } from '../../shared/domain/plans.ts';
+import { monthKey, type PlanId } from '../../shared/domain/plans.ts';
+import type { OrderStatus } from '../../shared/domain/activity.ts';
+import type { Order, ServiceBooking } from '../../shared/domain/records.ts';
 import { searchable, type Item, type ItemData, type SearchResult } from '../../shared/domain/catalog.ts';
 
 export type Purpose = 'register' | 'reset';
 export interface User { id: string; phone: string; email: string; passwordHash: string }
 export type Business = BusinessData & { id: string; ownerId: string; plan: PlanId; paidUntil: Date | null };
 export type StoredChallenge = Challenge & { sentAt: Date };
+
+export type Owner = { customerId: string } | { businessId: string };
 
 export class DuplicateError extends Error {
   field: string;
@@ -31,6 +35,19 @@ export interface Store {
   updateItem(item: Item): Promise<void>;
   deleteItem(businessId: string, id: string): Promise<boolean>;
   searchItems(query: string, city: string, limit: number): Promise<SearchResult[]>;
+  findBusinessById(id: string): Promise<Business | null>;
+  findItemById(id: string): Promise<Item | null>;
+  createOrder(order: Order): Promise<void>;
+  findOrder(id: string): Promise<Order | null>;
+  listOrders(owner: Owner): Promise<Order[]>;
+  /** Devuelve false si el estado ya no es `from`. */
+  setOrderStatus(id: string, from: OrderStatus, to: OrderStatus): Promise<boolean>;
+  /** Devuelve false si el comercio ya tiene `max` turnos sin cancelar ese mes. */
+  createBooking(booking: ServiceBooking, max: number): Promise<boolean>;
+  findBooking(id: string): Promise<ServiceBooking | null>;
+  listBookings(owner: Owner): Promise<ServiceBooking[]>;
+  /** El límite solo se controla al pasar el turno a otro mes. */
+  updateBooking(previous: ServiceBooking, next: ServiceBooking, max: number): Promise<'ok' | 'stale' | 'full'>;
   getChallenge(phone: string, purpose: Purpose): Promise<StoredChallenge | null>;
   saveChallenge(phone: string, purpose: Purpose, challenge: StoredChallenge): Promise<void>;
   /** Solo guarda si nadie más la modificó; devuelve false en caso contrario. */
@@ -45,6 +62,12 @@ export function memoryStore(): Store {
   const challenges = new Map<string, StoredChallenge>();
   const items = new Map<string, Item>();
   const ofBusiness = (businessId: string) => [...items.values()].filter((i) => i.businessId === businessId);
+  const orders = new Map<string, Order>();
+  const bookings = new Map<string, ServiceBooking>();
+  const belongs = (record: { customerId: string; businessId: string }, owner: Owner) =>
+    'customerId' in owner ? record.customerId === owner.customerId : record.businessId === owner.businessId;
+  const booked = (businessId: string, month: string) => [...bookings.values()]
+    .filter((b) => b.businessId === businessId && b.status !== 'cancelled' && monthKey(b.startsAt) === month).length;
   return {
     async createUser(user) {
       for (const other of users.values()) {
@@ -87,6 +110,31 @@ export function memoryStore(): Store {
         results.push({ ...item, business: { businessName, slug, address, city: shop.city } });
       }
       return results.slice(0, limit);
+    },
+    async findBusinessById(id) { return businesses.get(id) ?? null; },
+    async findItemById(id) { return items.get(id) ?? null; },
+    async createOrder(order) { orders.set(order.id, order); },
+    async findOrder(id) { return orders.get(id) ?? null; },
+    async listOrders(owner) { return [...orders.values()].filter((o) => belongs(o, owner)); },
+    async setOrderStatus(id, from, to) {
+      const order = orders.get(id);
+      if (order?.status !== from) return false;
+      orders.set(id, { ...order, status: to });
+      return true;
+    },
+    async createBooking(booking, max) {
+      if (booked(booking.businessId, monthKey(booking.startsAt)) >= max) return false;
+      bookings.set(booking.id, booking);
+      return true;
+    },
+    async findBooking(id) { return bookings.get(id) ?? null; },
+    async listBookings(owner) { return [...bookings.values()].filter((b) => belongs(b, owner)); },
+    async updateBooking(previous, next, max) {
+      if (bookings.get(previous.id) !== previous) return 'stale';
+      const month = monthKey(next.startsAt);
+      if (month !== monthKey(previous.startsAt) && booked(next.businessId, month) >= max) return 'full';
+      bookings.set(next.id, next);
+      return 'ok';
     },
     async getChallenge(phone, purpose) { return challenges.get(`${purpose}:${phone}`) ?? null; },
     async saveChallenge(phone, purpose, challenge) { challenges.set(`${purpose}:${phone}`, challenge); },

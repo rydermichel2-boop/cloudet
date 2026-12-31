@@ -1,0 +1,66 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { setup, shop } from './helpers.ts';
+
+// El reloj de las pruebas arranca el 2027-01-01 a las 12:00 UTC.
+async function world() {
+  const app = await setup();
+  const account = async (n: number) => (await app.register(`+549110000000${n}`, `${n}@b.com`)).data.token as string;
+  const owner = await account(1);
+  const buyer = await account(2);
+  const stranger = await account(3);
+  await app.call('POST', '/api/me/business', shop, owner);
+  const add = async (kind: string) =>
+    (await app.call('POST', '/api/me/items', { kind, name: 'Algo', priceArs: 100 }, owner)).data.id as string;
+  return { app, owner, buyer, stranger, product: await add('product'), service: await add('service') };
+}
+
+test('pedido: total del servidor, estados y permisos', async (t) => {
+  const { app, owner, buyer, stranger, product, service } = await world();
+  t.after(() => app.server.close());
+  const items = [{ itemId: product, quantity: 3 }];
+  const { data: order } = await app.call('POST', '/api/orders', { items, totalArs: 1 }, buyer);
+  assert.equal(order.totalArs, 300);
+  assert.equal((await app.call('POST', '/api/orders', { items }, owner)).status, 400);
+  assert.equal((await app.call('POST', '/api/orders', { items: [{ itemId: service, quantity: 1 }] }, buyer)).status, 404);
+  const move = (token: string, status: string) => app.call('POST', `/api/orders/${order.id}/status`, { status }, token);
+  assert.equal((await move(stranger, 'cancelled')).status, 404);
+  assert.equal((await move(buyer, 'delivered')).status, 409);
+  assert.equal((await move(owner, 'in_process')).status, 200);
+  assert.equal((await move(buyer, 'cancelled')).status, 409);
+  assert.equal((await move(owner, 'delivered')).status, 200);
+  assert.equal((await app.call('GET', '/api/me/orders', undefined, owner)).data.orders[0].customerPhone, '+5491100000002');
+  assert.equal((await app.call('GET', '/api/orders', undefined, stranger)).data.orders.length, 0);
+});
+
+test('turno: regla de las 3 horas', async (t) => {
+  const { app, owner, buyer, stranger, service } = await world();
+  t.after(() => app.server.close());
+  const book = (startsAt: string) => app.call('POST', '/api/bookings', { itemId: service, startsAt }, buyer);
+  assert.equal((await book('2026-12-30T10:00:00Z')).status, 400);
+  assert.equal((await book('2027-01-02T10:00')).status, 400);
+  const { data } = await book('2027-01-01T14:00:00Z'); // faltan 2 horas
+  const path = `/api/bookings/${data.id}`;
+  assert.equal((await app.call('PUT', path, { startsAt: '2027-01-05T10:00:00Z' }, buyer)).status, 409);
+  assert.equal((await app.call('POST', `${path}/status`, { status: 'cancelled' }, buyer)).status, 409);
+  assert.equal((await app.call('POST', `${path}/status`, { status: 'done' }, buyer)).status, 409);
+  assert.equal((await app.call('POST', `${path}/status`, { status: 'cancelled' }, stranger)).status, 404);
+  assert.equal((await app.call('PUT', path, { startsAt: '2027-01-05T10:00:00Z' }, owner)).status, 200);
+  assert.equal((await app.call('POST', `${path}/status`, { status: 'cancelled' }, buyer)).status, 200);
+});
+
+test('turno: 15 por mes en Gratis', async (t) => {
+  const { app, owner, buyer, service } = await world();
+  t.after(() => app.server.close());
+  const book = (startsAt: string) => app.call('POST', '/api/bookings', { itemId: service, startsAt }, buyer);
+  const results = await Promise.all(Array.from({ length: 16 }, () => book('2027-01-10T10:00:00Z')));
+  assert.equal(results.filter((r) => r.status === 201).length, 15);
+  // 1 de febrero 02:00 UTC todavía es enero en Argentina.
+  assert.equal((await book('2027-02-01T02:00:00Z')).status, 409);
+  const february = await book('2027-02-02T10:00:00Z');
+  assert.equal(february.status, 201);
+  assert.equal((await app.call('PUT', `/api/bookings/${february.data.id}`, { startsAt: '2027-01-11T10:00:00Z' }, buyer)).status, 409);
+  const first = results.find((r) => r.status === 201)!.data.id;
+  await app.call('POST', `/api/bookings/${first}/status`, { status: 'cancelled' }, owner);
+  assert.equal((await book('2027-01-12T10:00:00Z')).status, 201);
+});

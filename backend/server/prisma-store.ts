@@ -1,6 +1,7 @@
 // SIN PROBAR: requiere `npm install` y `npx prisma generate`.
 import { PrismaClient, Prisma } from '@prisma/client';
 import { searchable } from '../../shared/domain/catalog.ts';
+import { monthKey } from '../../shared/domain/plans.ts';
 import { DuplicateError, type Business, type Store } from './store.ts';
 
 async function unique<T>(operation: Promise<T>): Promise<void> {
@@ -19,6 +20,10 @@ export function prismaStore(): Store {
   const searchText = (i: { name: string; description: string }) => searchable(`${i.name} ${i.description}`);
   const literal = (value: string) => value.replace(/[\\%_]/g, '\\$&');
   const fields = { id: true, businessId: true, kind: true, name: true, description: true, priceArs: true } as const;
+  const booked = (tx: Prisma.TransactionClient, businessId: string, month: string) =>
+    tx.booking.count({ where: { businessId, month, status: { not: 'cancelled' } } });
+  const lock = (tx: Prisma.TransactionClient, businessId: string) =>
+    tx.$queryRaw`SELECT "id" FROM "Business" WHERE "id" = ${businessId} FOR UPDATE`;
   return {
     createUser: (data) => unique(db.user.create({ data })),
     findUserByPhone: (phone) => db.user.findUnique({ where: { phone } }),
@@ -39,6 +44,31 @@ export function prismaStore(): Store {
     }),
     listItems: (businessId) => db.item.findMany({ where: { businessId }, select: fields, orderBy: { createdAt: 'asc' } }) as any,
     findItem: (businessId, id) => db.item.findFirst({ where: { businessId, id }, select: fields }) as any,
+    findBusinessById: (id) => db.business.findUnique({ where: { id } }) as Promise<Business | null>,
+    findItemById: (id) => db.item.findUnique({ where: { id }, select: fields }) as any,
+    async createOrder(order) { await db.order.create({ data: order as any }); },
+    findOrder: (id) => db.order.findUnique({ where: { id } }) as any,
+    listOrders: (where) => db.order.findMany({ where, orderBy: { createdAt: 'asc' } }) as any,
+    async setOrderStatus(id, from, to) { return (await db.order.updateMany({ where: { id, status: from }, data: { status: to } })).count === 1; },
+    createBooking: (booking, max) => db.$transaction(async (tx) => {
+      await lock(tx, booking.businessId);
+      const month = monthKey(booking.startsAt);
+      if ((await booked(tx, booking.businessId, month)) >= max) return false;
+      await tx.booking.create({ data: { ...booking, month } });
+      return true;
+    }),
+    findBooking: (id) => db.booking.findUnique({ where: { id } }).then((b) => b && (({ month: _, ...rest }) => rest)(b)) as any,
+    listBookings: (where) => db.booking.findMany({ where, orderBy: { startsAt: 'asc' } }).then((all) => all.map(({ month: _, ...rest }) => rest)) as any,
+    updateBooking: (previous, next, max) => db.$transaction(async (tx) => {
+      await lock(tx, next.businessId);
+      const month = monthKey(next.startsAt);
+      if (month !== monthKey(previous.startsAt) && (await booked(tx, next.businessId, month)) >= max) return 'full' as const;
+      const result = await tx.booking.updateMany({
+        where: { id: previous.id, status: previous.status, startsAt: previous.startsAt },
+        data: { status: next.status, startsAt: next.startsAt, month },
+      });
+      return result.count === 1 ? ('ok' as const) : ('stale' as const);
+    }),
     async updateItem(item) { await db.item.update({ where: { id: item.id }, data: { ...item, searchText: searchText(item) } }); },
     async deleteItem(businessId, id) { return (await db.item.deleteMany({ where: { businessId, id } })).count === 1; },
     async searchItems(query, city, limit) {

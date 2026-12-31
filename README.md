@@ -4,7 +4,7 @@ Reglas de planes, destacados, cupones, pedidos, turnos, reseñas, cuentas, conta
 
 Probar (Node 22.6 o superior): `npm test`
 
-Por ahora solo las cuentas, el código SMS y el catálogo están conectados a la API (ver Etapa 1).
+Por ahora solo las cuentas, el código SMS, el catálogo, los pedidos y los turnos están conectados a la API (ver Etapa 1).
 
 ## Decisiones tomadas al programar
 - Pedidos y turnos suman el estado `cancelled`. Reprogramar no cambia el estado.
@@ -15,7 +15,7 @@ Por ahora solo las cuentas, el código SMS y el catálogo están conectados a la
 - Los contactos guardados sin código de país (+54) todavía no se reconocen.
 
 ## Falta
-Pantallas web y móvil, pedidos y turnos en la API, chat con fotos, bloqueo y reportes,
+Pantallas web y móvil, chat con fotos, bloqueo y reportes,
 persistencia de cupones y destacados, Getnet, push, calendario, mapa y despliegue en el VPS.
 
 ## Etapa 1: base, API y registro
@@ -55,6 +55,13 @@ npm run db:migrate
 | PUT /api/me/items/:id | los mismos datos | Comercio |
 | DELETE /api/me/items/:id | | Comercio |
 | GET /api/search?q=&city= | | Sí |
+| POST /api/orders | items: [{itemId, quantity}] | Sí |
+| GET /api/orders · GET /api/me/orders | compras propias · pedidos recibidos | Sí · Comercio |
+| POST /api/orders/:id/status | status (`in_process`, `delivered`, `cancelled`) | Comprador o comercio |
+| POST /api/bookings | itemId, startsAt (ISO con zona horaria) | Sí |
+| GET /api/bookings · GET /api/me/bookings | turnos propios · turnos recibidos | Sí · Comercio |
+| PUT /api/bookings/:id | startsAt | Comprador o comercio |
+| POST /api/bookings/:id/status | status (`done`, `cancelled`) | Comprador o comercio |
 
 La sesión va en `Authorization: Bearer <token>` y dura hasta cerrar sesión o cambiar la contraseña.
 
@@ -71,3 +78,11 @@ La sesión va en `Authorization: Bearer <token>` y dura hasta cerrar sesión o c
 - Productos y servicios se cuentan por separado. El límite de 30 del plan Gratis es para productos; los servicios no tienen tope de cantidad: en Gratis se limitan por los 15 turnos por mes (se aplicará al programar los turnos).
 - La búsqueda ignora mayúsculas y tildes, devuelve hasta 50 resultados y todavía no ordena por cercanía.
 - No hay fotos ni forma de cambiar de plan.
+
+### Pedidos y turnos
+
+- Cada pedido es de un solo comercio; el precio lo calcula el servidor y queda copiado.
+- El tope de turnos cuenta por mes del turno (hora de Argentina). Los cancelados no cuentan.
+- No hay horarios de atención ni control de superposición: dos personas pueden reservar el mismo horario.
+- Nadie puede comprar ni reservar en su propio comercio. El comercio ve el teléfono de quien compra o reserva.
+- Todavía no hay avisos, cupones ni reseñas.
