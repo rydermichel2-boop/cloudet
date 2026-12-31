@@ -1,0 +1,180 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
+import { upgradeToBusiness } from '../../shared/domain/accounts.ts';
+import { createChallenge, verifyCode } from './sms-code.ts';
+import { DuplicateError, type Purpose, type Store, type User } from './store.ts';
+import * as check from './validate.ts';
+import { HttpError } from './validate.ts';
+
+export interface Deps {
+  store: Store;
+  secret: string;
+  sendSms: (phone: string, message: string) => Promise<void>;
+  now?: () => Date;
+}
+
+const RESEND_SECONDS = 60;
+const LOGIN_MAX_FAILURES = 5;
+const LOGIN_LOCK_MS = 15 * 60_000;
+const derive = promisify(scrypt) as (password: string, salt: Buffer, length: number) => Promise<Buffer>;
+
+async function hashPassword(value: string) {
+  const salt = randomBytes(16);
+  return `${salt.toString('hex')}:${(await derive(value, salt, 64)).toString('hex')}`;
+}
+async function passwordMatches(value: string, stored: string) {
+  const [salt, hash] = stored.split(':');
+  return timingSafeEqual(await derive(value, Buffer.from(salt, 'hex'), 64), Buffer.from(hash, 'hex'));
+}
+const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
+
+async function readBody(request: IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > 10_000) throw new HttpError(413, 'El pedido es demasiado grande.');
+    chunks.push(chunk);
+  }
+  try {
+    const value: unknown = JSON.parse(Buffer.concat(chunks).toString() || '{}');
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;
+  } catch { /* cae en el error de abajo */ }
+  throw new HttpError(400, 'El formato del pedido no es válido.');
+}
+
+export function createApp({ store, secret, sendSms, now = () => new Date() }: Deps) {
+  // Contador en memoria: alcanza para una sola instancia del backend.
+  const failures = new Map<string, { count: number; until: number }>();
+
+  async function session(userId: string) {
+    const token = randomBytes(32).toString('base64url');
+    await store.createSession(tokenHash(token), userId);
+    return token;
+  }
+
+  async function requireUser(request: IncomingMessage): Promise<{ user: User; hash: string }> {
+    const token = request.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
+    const hash = token ? tokenHash(token) : '';
+    const userId = token ? await store.findSession(hash) : null;
+    const user = userId ? await store.findUserById(userId) : null;
+    if (!user) throw new HttpError(401, 'Iniciá sesión para continuar.');
+    return { user, hash };
+  }
+
+  async function consumeCode(phone: string, purpose: Purpose, code: string) {
+    const previous = await store.getChallenge(phone, purpose);
+    if (previous) {
+      const result = verifyCode(previous, code, secret, now());
+      const saved = await store.updateChallenge(phone, purpose, previous, { ...result.challenge, sentAt: previous.sentAt });
+      if (saved && result.ok) return;
+    }
+    throw new HttpError(400, 'El código no es válido o venció.');
+  }
+
+  const profile = async (user: User) => {
+    const business = await store.findBusinessByOwner(user.id);
+    return { id: user.id, phone: user.phone, email: user.email, type: business ? 'business' : 'person', business };
+  };
+
+  const routes: Record<string, (request: IncomingMessage) => Promise<[number, unknown]>> = {
+    'GET /api/health': async () => [200, { ok: true }],
+
+    'POST /api/auth/sms': async (request) => {
+      const body = await readBody(request);
+      const phone = check.phone(body);
+      const purpose = body.purpose === 'reset' ? 'reset' : 'register';
+      const last = await store.getChallenge(phone, purpose);
+      if (last && now().getTime() - last.sentAt.getTime() < RESEND_SECONDS * 1000) {
+        throw new HttpError(429, 'Esperá un minuto antes de pedir otro código.');
+      }
+      const exists = Boolean(await store.findUserByPhone(phone));
+      const { code, challenge } = createChallenge(secret, now());
+      await store.saveChallenge(phone, purpose, { ...challenge, sentAt: now() });
+      // Misma respuesta exista o no la cuenta, para no revelar quién está registrado.
+      if (purpose === 'register' ? !exists : exists) await sendSms(phone, `Tu código de tousapp es ${code}`);
+      return [202, { ok: true }];
+    },
+
+    'POST /api/auth/register': async (request) => {
+      const body = await readBody(request);
+      const data = { phone: check.phone(body), email: check.email(body), password: check.password(body) };
+      await consumeCode(data.phone, 'register', check.text(body, 'code', 6));
+      const user: User = { id: randomUUID(), phone: data.phone, email: data.email, passwordHash: await hashPassword(data.password) };
+      await store.createUser(user);
+      return [201, { token: await session(user.id), user: await profile(user) }];
+    },
+
+    'POST /api/auth/login': async (request) => {
+      const body = await readBody(request);
+      const phone = check.phone(body);
+      const password = check.password(body);
+      const record = failures.get(phone);
+      if (record && record.count >= LOGIN_MAX_FAILURES && now().getTime() < record.until) {
+        throw new HttpError(429, 'Demasiados intentos. Probá más tarde.');
+      }
+      const user = await store.findUserByPhone(phone);
+      if (!user || !(await passwordMatches(password, user.passwordHash))) {
+        const count = record && now().getTime() < record.until ? record.count + 1 : 1;
+        failures.set(phone, { count, until: now().getTime() + LOGIN_LOCK_MS });
+        throw new HttpError(401, 'Número o contraseña incorrectos.');
+      }
+      failures.delete(phone);
+      return [200, { token: await session(user.id), user: await profile(user) }];
+    },
+
+    'POST /api/auth/reset': async (request) => {
+      const body = await readBody(request);
+      const phone = check.phone(body);
+      const password = check.password(body);
+      await consumeCode(phone, 'reset', check.text(body, 'code', 6));
+      const user = await store.findUserByPhone(phone);
+      if (!user) throw new HttpError(400, 'El código no es válido o venció.');
+      await store.setPassword(user.id, await hashPassword(password));
+      await store.deleteUserSessions(user.id);
+      failures.delete(phone);
+      return [200, { token: await session(user.id) }];
+    },
+
+    'POST /api/auth/logout': async (request) => {
+      const { hash } = await requireUser(request);
+      await store.deleteSession(hash);
+      return [200, { ok: true }];
+    },
+
+    'GET /api/me': async (request) => [200, await profile((await requireUser(request)).user)],
+
+    'POST /api/me/business': async (request) => {
+      const { user } = await requireUser(request);
+      const data = check.business(await readBody(request));
+      if (await store.findBusinessByOwner(user.id)) throw new HttpError(409, 'Tu cuenta ya es de comercio.');
+      try { upgradeToBusiness({ type: 'person', phone: user.phone, email: user.email }, data); }
+      catch (error) { throw new HttpError(400, (error as Error).message); }
+      await store.createBusiness({ id: randomUUID(), ownerId: user.id, ...data });
+      return [201, await profile(user)];
+    },
+  };
+
+  const duplicates: Record<string, string> = {
+    phone: 'Ese número ya está registrado.', email: 'Ese mail ya está registrado.',
+    slug: 'Ese enlace ya está en uso.', ownerId: 'Tu cuenta ya es de comercio.',
+  };
+
+  return createServer(async (request: IncomingMessage, response: ServerResponse) => {
+    let result: [number, unknown];
+    try {
+      const route = routes[`${request.method} ${request.url?.split('?')[0]}`];
+      result = route ? await route(request) : [404, { error: 'No existe esa ruta.' }];
+    } catch (error) {
+      if (error instanceof HttpError) result = [error.status, { error: error.message }];
+      else if (error instanceof DuplicateError) result = [409, { error: duplicates[error.field] ?? 'Ese dato ya está en uso.' }];
+      else {
+        console.error(error);
+        result = [500, { error: 'Algo salió mal. Probá de nuevo.' }];
+      }
+    }
+    response.writeHead(result[0], { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    response.end(JSON.stringify(result[1]));
+  });
+}
