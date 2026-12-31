@@ -4,7 +4,7 @@ Reglas de planes, destacados, cupones, pedidos, turnos, reseñas, cuentas, conta
 
 Probar (Node 22.6 o superior): `npm test`
 
-Por ahora solo las cuentas, el código SMS, el catálogo, los pedidos y los turnos están conectados a la API (ver Etapa 1).
+El servidor cubre lo que figura abajo; todavía no hay pantallas web ni móvil.
 
 ## Decisiones tomadas al programar
 - Pedidos y turnos suman el estado `cancelled`. Reprogramar no cambia el estado.
@@ -15,8 +15,8 @@ Por ahora solo las cuentas, el código SMS, el catálogo, los pedidos y los turn
 - Los contactos guardados sin código de país (+54) todavía no se reconocen.
 
 ## Falta
-Pantallas web y móvil, chat con fotos, bloqueo y reportes,
-persistencia de cupones y destacados, Getnet, push, calendario, mapa y despliegue en el VPS.
+Pantallas web y móvil, Getnet, avisos push, mapa, chat en tiempo real (Socket.IO), proveedor de SMS,
+tipos compartidos con Zod, Redis y despliegue en el VPS.
 
 ## Etapa 1: base, API y registro
 
@@ -84,19 +84,53 @@ La sesión va en `Authorization: Bearer <token>` y dura hasta cerrar sesión o c
 ### Catálogo
 
 - Productos y servicios se cuentan por separado. El límite de 30 del plan Gratis es para productos; los servicios no tienen tope de cantidad: en Gratis se limitan por los 15 turnos por mes (se aplicará al programar los turnos).
-- La búsqueda ignora mayúsculas y tildes, devuelve hasta 50 resultados y todavía no ordena por cercanía.
-- No hay fotos ni forma de cambiar de plan.
+- La búsqueda ignora mayúsculas y tildes, devuelve hasta 50 resultados con los destacados primero; todavía no ordena por cercanía.
+- Los productos todavía no tienen fotos.
 
 ### Pedidos y turnos
 
 - Cada pedido es de un solo comercio; el precio lo calcula el servidor y queda copiado.
 - El tope de turnos cuenta por mes del turno (hora de Argentina). Los cancelados no cuentan.
 - Un comercio no admite dos turnos con la misma fecha y hora. En Premium atiende uno por empleado: el cliente puede elegirlo (`staffId`) o se asigna el primero libre. Todavía no hay duración por servicio ni horarios de atención.
-- Los empleados son los vendedores: hasta 5, y el dueño de la app (`ADMIN_PHONES`) puede ampliar el tope de un comercio; queda en `AuditLog`. Todavía no tienen usuario propio ni hay sucursales.
+- Los empleados son los vendedores: hasta 5, y el dueño de la app (`ADMIN_PHONES`) puede ampliar el tope de un comercio; queda en `AuditLog`. Todavía no tienen usuario propio.
 - Nadie puede comprar ni reservar en su propio comercio. El comercio ve el teléfono de quien compra o reserva.
-- Todavía no hay avisos, cupones ni reseñas.
+- Todavía no hay avisos push.
 
 ### Reseñas y favoritos
 
 - Reseña quien tiene un pedido entregado o un turno terminado en ese comercio. Una por cliente, se puede editar o borrar.
 - No se muestra quién la escribió. Los favoritos son comercios.
+
+### Cupones, destacados y planes
+
+| Método y ruta | Quién |
+|---|---|
+| GET, POST /api/me/coupons (percent, expiresAt, itemIds) · DELETE /api/me/coupons/:id | Comercio |
+| `couponCode` opcional en POST /api/orders y /api/bookings | Comprador |
+| GET, POST /api/me/featured (days, itemId, branchId) · DELETE /api/me/featured/:id | Comercio |
+| PATCH /api/admin/featured/:id (status `active` o `rejected`) | Dueño de la app |
+| GET /api/me/plan · POST /api/me/plan/downgrade (plan) · GET /api/me/products.csv | Comercio |
+| PATCH /api/admin/plans/:slug (plan, paidUntil) | Dueño de la app |
+| GET, POST /api/me/branches (name, address, city) · DELETE /api/me/branches/:id | Comercio Premium |
+| GET /api/notifications · GET /api/bookings/:id/calendar.ics | Sesión |
+
+- Sin Getnet, el dueño de la app confirma a mano los pagos de planes y destacados.
+- Un cupón usado no se recupera aunque se cancele la compra.
+- El servidor revisa cada hora los planes vencidos y las bajas. **La baja a Gratis borra productos y cancela turnos sobrantes.**
+- Las sucursales tienen dirección y vendedores propios (`branchId` al crear el vendedor). Pedidos y catálogo son comunes a todas.
+
+### Contactos y chat
+
+| Método y ruta | Datos |
+|---|---|
+| POST /api/contacts/sync | phones (con código de país) |
+| GET /api/contacts · PUT /api/contacts/:slug | agregar un comercio |
+| PUT, DELETE /api/blocks/:userId | |
+| POST /api/reports | userId, reason |
+| GET /api/admin/reports | dueño de la app |
+| POST /api/messages | to, y text o image (base64) con mime; JPG, PNG o WebP hasta 2 MB |
+| GET /api/messages?with=userId | últimos 100 |
+
+- Los mensajes se cifran en el servidor con AES-256-GCM (`MESSAGE_ENCRYPTION_KEY`). No es cifrado de extremo a extremo.
+- La agenda no se guarda. La sincronización permite saber qué números están registrados y todavía no tiene límite de frecuencia.
+- El chat se consulta pidiendo los mensajes; no hay entrega en tiempo real.

@@ -3,7 +3,8 @@ import { PLANS } from './plans.ts';
 /** Vendedores que atienden turnos en Premium: los del plan, o más si el dueño de la app lo amplía. */
 export const staffLimit = (extended: number | null) => Math.max(PLANS.premium.maxSellersPerBranch, extended ?? 0);
 
-export interface StaffMember { id: string; businessId: string; name: string }
+/** `branchId` null: sucursal principal. */
+export interface StaffMember { id: string; businessId: string; name: string; branchId?: string | null }
 export type Slot = { staffId: string | null; staffName: string | null };
 
 /**

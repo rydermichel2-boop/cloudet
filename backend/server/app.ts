@@ -6,6 +6,10 @@ import { searchable, type Item, type ItemKind } from '../../shared/domain/catalo
 import { effectivePlan, PLANS } from '../../shared/domain/plans.ts';
 import { activityRoutes, type Route } from './activity-routes.ts';
 import { socialRoutes } from './social-routes.ts';
+import { chatRoutes } from './chat-routes.ts';
+import { commerceRoutes } from './commerce-routes.ts';
+import { planRoutes } from './plan-routes.ts';
+import { featuredStatus } from '../../shared/domain/extras.ts';
 import { createChallenge, verifyCode } from './sms-code.ts';
 import { DuplicateError, type Purpose, type Store, type User } from './store.ts';
 import * as check from './validate.ts';
@@ -18,6 +22,8 @@ export interface Deps {
   now?: () => Date;
   /** Números (verificados por SMS) del dueño de la app. */
   adminPhones?: string[];
+  /** 32 bytes para cifrar los mensajes. */
+  messageKey?: Buffer;
 }
 
 const RESEND_SECONDS = 60;
@@ -35,12 +41,12 @@ async function passwordMatches(value: string, stored: string) {
 }
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
 
-async function readBody(request: IncomingMessage): Promise<Record<string, unknown>> {
+async function readBody(request: IncomingMessage, maxBytes = 10_000): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > 10_000) throw new HttpError(413, 'El pedido es demasiado grande.');
+    if (size > maxBytes) throw new HttpError(413, 'El pedido es demasiado grande.');
     chunks.push(chunk);
   }
   try {
@@ -50,7 +56,7 @@ async function readBody(request: IncomingMessage): Promise<Record<string, unknow
   throw new HttpError(400, 'El formato del pedido no es válido.');
 }
 
-export function createApp({ store, secret, sendSms, now = () => new Date(), adminPhones = [] }: Deps) {
+export function createApp({ store, secret, sendSms, now = () => new Date(), adminPhones = [], messageKey }: Deps) {
   // Contador en memoria: alcanza para una sola instancia del backend.
   const failures = new Map<string, { count: number; until: number }>();
 
@@ -98,7 +104,12 @@ export function createApp({ store, secret, sendSms, now = () => new Date(), admi
     return { id: user.id, phone: user.phone, email: user.email, type: business ? 'business' : 'person', business };
   };
 
+  const context = { store, now, readBody, requireUser, requireBusiness, adminPhones, messageKey };
+
   const routes: Record<string, Route> = {
+    ...chatRoutes(context),
+    ...commerceRoutes(context),
+    ...planRoutes(context),
     ...socialRoutes({ store, now, readBody, requireUser }),
     ...activityRoutes({ store, now, readBody, requireUser, requireBusiness }),
 
@@ -235,7 +246,17 @@ export function createApp({ store, secret, sendSms, now = () => new Date(), admi
       const params = new URL(request.url!, 'http://localhost').searchParams;
       const query = searchable(params.get('q') ?? '');
       if (query.length < 2 || query.length > 100) throw new HttpError(400, 'Escribí qué producto o servicio buscás.');
-      return [200, { results: await store.searchItems(query, searchable(params.get('city') ?? ''), 50) }];
+      const found = await store.searchItems(query, searchable(params.get('city') ?? ''), 500);
+      const items = new Set<string>();
+      const slugs = new Set<string>();
+      for (const entry of await store.table('featured').list({ status: 'active' })) {
+        if (featuredStatus(entry, now()) !== 'active') continue;
+        if (entry.itemId) items.add(entry.itemId);
+        else slugs.add((await store.findBusinessById(entry.businessId))?.slug ?? '');
+      }
+      const results = found.map((r) => ({ ...r, featured: items.has(r.id) || slugs.has(r.business.slug) }));
+      results.sort((x, y) => Number(y.featured) - Number(x.featured));
+      return [200, { results: results.slice(0, 50) }];
     },
   };
 
@@ -245,10 +266,12 @@ export function createApp({ store, secret, sendSms, now = () => new Date(), admi
   };
 
   return createServer(async (request: IncomingMessage, response: ServerResponse) => {
-    let result: [number, unknown];
+    let result: [number, unknown, string?];
     try {
       const path = request.url?.split('?')[0] ?? '';
-      const [, base, id, action = ''] = path.match(/^(\/api\/(?:me\/items|me\/staff|admin\/businesses|orders|bookings|favorites|businesses))\/([\w-]+)(\/status|\/reviews?)?$/) ?? [];
+      const [, base, id, action = ''] = path.match(
+        /^(\/api\/(?:me\/(?:items|staff|coupons|featured|branches)|admin\/(?:businesses|featured|plans)|orders|bookings|favorites|businesses|contacts(?!\/sync$)|blocks))\/([\w-]+)(\/status|\/reviews?|\/calendar\.ics)?$/,
+      ) ?? [];
       const route = routes[`${request.method} ${id ? `${base}/:id${action}` : path}`];
       result = route ? await route(request, id ?? '') : [404, { error: 'No existe esa ruta.' }];
     } catch (error) {
@@ -259,7 +282,10 @@ export function createApp({ store, secret, sendSms, now = () => new Date(), admi
         result = [500, { error: 'Algo salió mal. Probá de nuevo.' }];
       }
     }
-    response.writeHead(result[0], { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-    response.end(JSON.stringify(result[1]));
+    const [status, payload, type] = result;
+    response.writeHead(status, {
+      'content-type': type ?? 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+    });
+    response.end(type ? String(payload) : JSON.stringify(payload));
   });
 }

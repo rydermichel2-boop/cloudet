@@ -75,6 +75,7 @@ model Order {
   customerId String
   status     String
   lines      Json
+  discountArs Int     @default(0)
   totalArs   Int
   createdAt  DateTime @default(now())
 
@@ -104,6 +105,7 @@ model Staff {
   id         String   @id
   businessId String
   name       String
+  branchId   String?
   active     Boolean  @default(true)
   createdAt  DateTime @default(now())
 
@@ -135,4 +137,91 @@ model Favorite {
   businessId String
 
   @@id([userId, businessId])
+}
+
+model Coupon {
+  id         String   @id
+  businessId String
+  code       String
+  percent    Int
+  expiresAt  DateTime
+  productIds String[]
+  serviceIds String[]
+
+  @@unique([businessId, code])
+}
+
+model Redemption {
+  id       String @id
+  couponId String
+  userId   String
+}
+
+model Featured {
+  id         String    @id
+  businessId String
+  itemId     String?
+  branchId   String?
+  days       Int
+  totalArs   Int
+  status     String
+  startsAt   DateTime?
+  endsAt     DateTime?
+}
+
+model Contact {
+  id        String @id
+  userId    String
+  contactId String
+
+  @@index([userId])
+}
+
+model Block {
+  id        String @id
+  userId    String
+  blockedId String
+}
+
+model Report {
+  id         String   @id
+  reporterId String
+  reportedId String
+  reason     String
+  createdAt  DateTime
+}
+
+model Message {
+  id        String   @id
+  fromId    String
+  toId      String
+  kind      String
+  mime      String?
+  payload   String
+  createdAt DateTime
+
+  @@index([fromId, toId])
+}
+
+model Notification {
+  id        String   @id
+  userId    String
+  text      String
+  createdAt DateTime
+
+  @@index([userId])
+}
+
+model Branch {
+  id         String @id
+  businessId String
+  name       String
+  address    String
+  city       String
+}
+
+model Downgrade {
+  id   String   @id
+  at   DateTime
+  plan String
 }

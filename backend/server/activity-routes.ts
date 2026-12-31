@@ -5,10 +5,12 @@ import { effectivePlan, PLANS } from '../../shared/domain/plans.ts';
 import type { Order, OrderLine, ServiceBooking } from '../../shared/domain/records.ts';
 import { staffLimit, type StaffMember } from '../../shared/domain/staff.ts';
 import type { Business, Store, User } from './store.ts';
+import { redeem } from './coupons.ts';
 import * as check from './validate.ts';
 import { HttpError } from './validate.ts';
 
-export type Route = (request: IncomingMessage, id: string) => Promise<[number, unknown]>;
+/** El tercer valor es el tipo de contenido cuando la respuesta no es JSON. */
+export type Route = (request: IncomingMessage, id: string) => Promise<[number, unknown, string?]>;
 
 interface Context {
   store: Store;
@@ -69,7 +71,8 @@ export function activityRoutes({ store, now, readBody, requireUser, requireBusin
   return {
     'POST /api/orders': async (request) => {
       const { user } = await requireUser(request);
-      const requested = check.orderLines(await readBody(request));
+      const body = await readBody(request);
+      const requested = check.orderLines(body);
       const lines: OrderLine[] = [];
       let businessId = '';
       for (const { itemId, quantity } of requested) {
@@ -78,10 +81,18 @@ export function activityRoutes({ store, now, readBody, requireUser, requireBusin
         businessId = item.businessId;
         lines.push({ itemId, quantity, name: item.name, priceArs: item.priceArs });
       }
-      const totalArs = lines.reduce((sum, line) => sum + line.priceArs * line.quantity, 0);
-      if (totalArs > 2_000_000_000) throw new HttpError(400, 'El total del pedido es demasiado grande.');
-      const order: Order = { id: randomUUID(), businessId, customerId: user.id, status: 'pending', lines, totalArs, createdAt: now() };
-      await store.createOrder(order);
+      const subtotal = lines.reduce((sum, line) => sum + line.priceArs * line.quantity, 0);
+      if (subtotal > 2_000_000_000) throw new HttpError(400, 'El total del pedido es demasiado grande.');
+      const coupon = await redeem(store, {
+        code: body.couponCode, businessId, userId: user.id, now: now(), kind: 'product',
+        lines: lines.map((l) => ({ itemId: l.itemId, totalArs: l.priceArs * l.quantity })),
+      });
+      const order: Order = {
+        id: randomUUID(), businessId, customerId: user.id, status: 'pending', lines,
+        discountArs: coupon.discountArs, totalArs: subtotal - coupon.discountArs, createdAt: now(),
+      };
+      try { await store.createOrder(order); }
+      catch (error) { await coupon.release(); throw error; }
       return [201, await forCustomer(order)];
     },
 
@@ -117,7 +128,14 @@ export function activityRoutes({ store, now, readBody, requireUser, requireBusin
         itemId: item.id, name: item.name, priceArs: item.priceArs, startsAt, createdAt: now(),
         staffId: null, staffName: null,
       };
-      const result = await store.createBooking(booking, await slotRules(shop, body.staffId));
+      const rules = await slotRules(shop, body.staffId);
+      const coupon = await redeem(store, {
+        code: body.couponCode, businessId: shop.id, userId: user.id, now: now(), kind: 'booking',
+        lines: [{ itemId: item.id, totalArs: item.priceArs }],
+      });
+      const result = await store.createBooking({ ...booking, priceArs: item.priceArs - coupon.discountArs }, rules)
+        .catch(async (error) => { await coupon.release(); throw error; });
+      if (result === 'taken' || result === 'full') await coupon.release();
       if (result === 'taken') throw taken();
       if (result === 'full') throw full();
       return [201, await forCustomer(result)];
@@ -174,7 +192,7 @@ export function activityRoutes({ store, now, readBody, requireUser, requireBusin
       const item = await store.findItemById(itemId);
       if (!item || item.kind !== 'service') throw new HttpError(404, 'No encontramos ese servicio.');
       const members = await team((await store.findBusinessById(item.businessId))!);
-      return [200, { staff: members.map(({ id, name }) => ({ id, name })) }];
+      return [200, { staff: members.map(({ id, name, branchId }) => ({ id, name, branchId: branchId ?? null })) }];
     },
 
     'GET /api/me/staff': async (request) => {
@@ -184,9 +202,14 @@ export function activityRoutes({ store, now, readBody, requireUser, requireBusin
 
     'POST /api/me/staff': async (request) => {
       const shop = await premiumShop(request);
-      const member: StaffMember = { id: randomUUID(), businessId: shop.id, name: check.text(await readBody(request), 'name', 80) };
+      const body = await readBody(request);
+      const branchId = body.branchId ? String(body.branchId) : null;
+      if (branchId && (await store.table('branch').get(branchId))?.businessId !== shop.id) {
+        throw new HttpError(404, 'No encontramos esa sucursal.');
+      }
+      const member: StaffMember = { id: randomUUID(), businessId: shop.id, name: check.text(body, 'name', 80), branchId };
       const max = staffLimit(shop.sellerLimit);
-      if (!(await store.addStaff(member, max))) throw new HttpError(403, `Llegaste al límite de ${max} vendedores.`);
+      if (!(await store.addStaff(member, max))) throw new HttpError(403, `Llegaste al límite de ${max} vendedores en esa sucursal.`);
       return [201, member];
     },
 

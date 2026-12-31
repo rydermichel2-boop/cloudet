@@ -3,6 +3,7 @@ import type { BusinessData } from '../../shared/domain/accounts.ts';
 import { monthKey, type PlanId } from '../../shared/domain/plans.ts';
 import type { OrderStatus } from '../../shared/domain/activity.ts';
 import type { Order, Review, ServiceBooking } from '../../shared/domain/records.ts';
+import type { Tables } from '../../shared/domain/extras.ts';
 import { assignStaff, type StaffMember } from '../../shared/domain/staff.ts';
 import { searchable, type Item, type ItemData, type SearchResult } from '../../shared/domain/catalog.ts';
 
@@ -17,12 +18,25 @@ export type Owner = { customerId: string } | { businessId: string };
 export interface SlotRules { max: number; team: StaffMember[]; requested: string | null }
 export type BookingResult = ServiceBooking | 'taken' | 'full';
 
+/** Tablas simples, identificadas por `id`. */
+export interface Table<T extends { id: string }> {
+  /** Devuelve false si ya existe ese id. */
+  insert(row: T): Promise<boolean>;
+  get(id: string): Promise<T | null>;
+  list(where?: Partial<T>): Promise<T[]>;
+  update(id: string, patch: Partial<T>): Promise<void>;
+  remove(id: string): Promise<boolean>;
+}
+
 export class DuplicateError extends Error {
   field: string;
   constructor(field: string) { super(`duplicado: ${field}`); this.field = field; }
 }
 
 export interface Store {
+  table<K extends keyof Tables>(name: K): Table<Tables[K]>;
+  addAudit(adminId: string, action: string, businessId: string): Promise<void>;
+  listPaidBusinesses(): Promise<Business[]>;
   createUser(user: User): Promise<void>;
   findUserByPhone(phone: string): Promise<User | null>;
   findUserById(id: string): Promise<User | null>;
@@ -98,7 +112,21 @@ export function memoryStore(): Store {
   const sameTime = (booking: ServiceBooking, startsAt: Date) => [...bookings.values()].filter((b) =>
     b.id !== booking.id && b.businessId === booking.businessId && b.status !== 'cancelled' &&
     b.startsAt.getTime() === startsAt.getTime());
+  const tables = new Map<string, Map<string, any>>();
+  function table(name: string): Table<any> {
+    const rows = tables.get(name) ?? tables.set(name, new Map()).get(name)!;
+    return {
+      async insert(row) { if (rows.has(row.id)) return false; rows.set(row.id, { ...row }); return true; },
+      async get(id) { return rows.get(id) ?? null; },
+      async list(where = {}) { return [...rows.values()].filter((r) => Object.entries(where).every(([k, v]) => r[k] === v)); },
+      async update(id, patch) { if (rows.has(id)) rows.set(id, { ...rows.get(id), ...patch }); },
+      async remove(id) { return rows.delete(id); },
+    };
+  }
   return {
+    table: table as Store['table'],
+    async addAudit(adminId, action, businessId) { audit.push({ adminId, action, businessId }); },
+    async listPaidBusinesses() { return [...businesses.values()].filter((b) => b.plan !== 'free'); },
     async createUser(user) {
       for (const other of users.values()) {
         if (other.phone === user.phone) throw new DuplicateError('phone');
@@ -182,7 +210,7 @@ export function memoryStore(): Store {
       if (shop) businesses.set(businessId, { ...shop, plan, paidUntil });
     },
     async addStaff(member, max) {
-      if ([...staff.values()].filter((m) => m.businessId === member.businessId && m.active).length >= max) return false;
+      if ([...staff.values()].filter((m) => m.businessId === member.businessId && m.active && (m.branchId ?? null) === (member.branchId ?? null)).length >= max) return false;
       staff.set(member.id, { ...member, active: true });
       return true;
     },

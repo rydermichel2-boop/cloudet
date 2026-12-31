@@ -3,7 +3,7 @@ import { PrismaClient, Prisma } from '@prisma/client';
 import { searchable } from '../../shared/domain/catalog.ts';
 import { monthKey } from '../../shared/domain/plans.ts';
 import { assignStaff } from '../../shared/domain/staff.ts';
-import { DuplicateError, type Business, type Store } from './store.ts';
+import { DuplicateError, type Business, type Store, type Table } from './store.ts';
 
 async function unique<T>(operation: Promise<T>): Promise<void> {
   try {
@@ -27,8 +27,28 @@ export function prismaStore(): Store {
     tx.$queryRaw`SELECT "id" FROM "Business" WHERE "id" = ${businessId} FOR UPDATE`;
   const sameTime = (tx: Prisma.TransactionClient, b: { id: string; businessId: string }, startsAt: Date) =>
     tx.booking.findMany({ where: { id: { not: b.id }, businessId: b.businessId, startsAt, status: { not: 'cancelled' } }, select: { staffId: true } });
-  const staffFields = { id: true, businessId: true, name: true } as const;
+  const staffFields = { id: true, businessId: true, name: true, branchId: true } as const;
+  // Cada tabla simple es un modelo de Prisma con el mismo nombre.
+  function table(name: string): Table<any> {
+    const model = (db as any)[name];
+    return {
+      async insert(data) {
+        try { await model.create({ data }); return true; }
+        catch (error) {
+          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return false;
+          throw error;
+        }
+      },
+      get: (id) => model.findUnique({ where: { id } }),
+      list: (where) => model.findMany({ where }),
+      async update(id, data) { await model.updateMany({ where: { id }, data }); },
+      async remove(id) { return (await model.deleteMany({ where: { id } })).count === 1; },
+    };
+  }
   return {
+    table: table as Store['table'],
+    async addAudit(adminId, action, businessId) { await db.auditLog.create({ data: { adminId, action, businessId } }); },
+    listPaidBusinesses: () => db.business.findMany({ where: { plan: { not: 'free' } } }) as Promise<Business[]>,
     createUser: (data) => unique(db.user.create({ data })),
     findUserByPhone: (phone) => db.user.findUnique({ where: { phone } }),
     findUserById: (id) => db.user.findUnique({ where: { id } }),
@@ -85,7 +105,7 @@ export function prismaStore(): Store {
     async setPlan(id, plan, paidUntil) { await db.business.update({ where: { id }, data: { plan, paidUntil } }); },
     addStaff: (member, max) => db.$transaction(async (tx) => {
       await lock(tx, member.businessId);
-      if ((await tx.staff.count({ where: { businessId: member.businessId, active: true } })) >= max) return false;
+      if ((await tx.staff.count({ where: { businessId: member.businessId, branchId: member.branchId ?? null, active: true } })) >= max) return false;
       await tx.staff.create({ data: member });
       return true;
     }),

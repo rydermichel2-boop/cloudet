@@ -4,7 +4,7 @@ export interface OrderLine { itemId: string; name: string; priceArs: number; qua
 /** Nombre y precio se copian al comprar: cambiar el catálogo no altera lo ya pedido. */
 export interface Order {
   id: string; businessId: string; customerId: string; status: OrderStatus;
-  lines: OrderLine[]; totalArs: number; createdAt: Date;
+  lines: OrderLine[]; discountArs: number; totalArs: number; createdAt: Date;
 }
 export interface ServiceBooking {
   id: string; businessId: string; customerId: string; status: BookingStatus;

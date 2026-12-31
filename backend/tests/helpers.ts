@@ -7,7 +7,7 @@ export async function setup() {
   let time = Date.parse('2027-01-01T12:00:00Z');
   const store = memoryStore();
   const server = createApp({
-    store, adminPhones: ['+5491100000003'], secret: 'x'.repeat(32), now: () => new Date(time),
+    store, adminPhones: ['+5491100000003'], messageKey: Buffer.alloc(32, 7), secret: 'x'.repeat(32), now: () => new Date(time),
     sendSms: async (_phone, message) => { messages.push(message); },
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
@@ -17,7 +17,8 @@ export async function setup() {
       method, body: body ? JSON.stringify(body) : undefined,
       headers: token ? { authorization: `Bearer ${token}` } : {},
     });
-    return { status: response.status, data: (await response.json()) as any };
+    const json = response.headers.get('content-type')?.startsWith('application/json');
+    return { status: response.status, data: (json ? await response.json() : await response.text()) as any };
   };
   const code = () => messages.at(-1)!.match(/\d{6}/)![0];
   const register = async (phone: string, email: string) => {
