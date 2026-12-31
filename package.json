@@ -1,0 +1,7 @@
+{
+  "name": "tousapp-reglas",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.6" },
+  "scripts": { "test": "node --experimental-strip-types --test tests/domain.test.ts" }
+}
