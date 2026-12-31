@@ -230,7 +230,7 @@ export function createApp({ store, secret, sendSms, now = () => new Date() }: De
     let result: [number, unknown];
     try {
       const path = request.url?.split('?')[0] ?? '';
-      const [, base, id, action = ''] = path.match(/^(\/api\/(?:me\/items|orders|bookings))\/([\w-]+)(\/status)?$/) ?? [];
+      const [, base, id, action = ''] = path.match(/^(\/api\/(?:me\/items|me\/staff|orders|bookings))\/([\w-]+)(\/status)?$/) ?? [];
       const route = routes[`${request.method} ${id ? `${base}/:id${action}` : path}`];
       result = route ? await route(request, id ?? '') : [404, { error: 'No existe esa ruta.' }];
     } catch (error) {

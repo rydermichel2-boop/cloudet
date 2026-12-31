@@ -9,4 +9,5 @@ export interface Order {
 export interface ServiceBooking {
   id: string; businessId: string; customerId: string; status: BookingStatus;
   itemId: string; name: string; priceArs: number; startsAt: Date; createdAt: Date;
+  staffId: string | null; staffName: string | null;
 }

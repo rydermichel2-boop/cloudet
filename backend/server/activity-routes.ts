@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'node:http';
 import { canModifyBooking, changeOrderStatus, completeBooking, type Actor, type OrderStatus } from '../../shared/domain/activity.ts';
 import { effectivePlan, PLANS } from '../../shared/domain/plans.ts';
 import type { Order, OrderLine, ServiceBooking } from '../../shared/domain/records.ts';
+import type { StaffMember } from '../../shared/domain/staff.ts';
 import type { Business, Store, User } from './store.ts';
 import * as check from './validate.ts';
 import { HttpError } from './validate.ts';
@@ -43,7 +44,24 @@ export function activityRoutes({ store, now, readBody, requireUser, requireBusin
     return { item, shop };
   }
 
-  const monthlyMax = (shop: Business) => PLANS[effectivePlan(shop.plan, shop.paidUntil, now())].maxMonthlyBookings;
+  const hasStaff = (shop: Business) => PLANS[effectivePlan(shop.plan, shop.paidUntil, now())].staffBookings;
+  const team = async (shop: Business): Promise<StaffMember[]> => (hasStaff(shop) ? store.listStaff(shop.id) : []);
+
+  async function slotRules(shop: Business, requested: unknown, current: string | null = null) {
+    const members = await team(shop);
+    if (requested !== undefined && !members.some((m) => m.id === requested)) {
+      throw new HttpError(400, 'Ese empleado no está disponible.');
+    }
+    const keep = members.some((m) => m.id === current) ? current : null;
+    const max = PLANS[effectivePlan(shop.plan, shop.paidUntil, now())].maxMonthlyBookings;
+    return { max, team: members, requested: (requested as string | undefined) ?? keep };
+  }
+
+  async function premiumShop(request: IncomingMessage) {
+    const shop = await requireBusiness(request);
+    if (!hasStaff(shop)) throw new HttpError(403, 'Los turnos por empleado son del plan Premium.');
+    return shop;
+  }
   const full = () => new HttpError(409, 'El comercio no tiene más turnos disponibles en ese mes.');
 
   const taken = () => new HttpError(409, 'Ese horario ya está reservado.');
@@ -97,11 +115,12 @@ export function activityRoutes({ store, now, readBody, requireUser, requireBusin
       const booking: ServiceBooking = {
         id: randomUUID(), businessId: shop.id, customerId: user.id, status: 'scheduled',
         itemId: item.id, name: item.name, priceArs: item.priceArs, startsAt, createdAt: now(),
+        staffId: null, staffName: null,
       };
-      const result = await store.createBooking(booking, monthlyMax(shop));
+      const result = await store.createBooking(booking, await slotRules(shop, body.staffId));
       if (result === 'taken') throw taken();
       if (result === 'full') throw full();
-      return [201, await forCustomer(booking)];
+      return [201, await forCustomer(result)];
     },
 
     'GET /api/bookings': async (request) => {
@@ -118,16 +137,17 @@ export function activityRoutes({ store, now, readBody, requireUser, requireBusin
       const { user } = await requireUser(request);
       const booking = await store.findBooking(id);
       const actor = await actorFor(user.id, booking);
-      const startsAt = check.futureDate(await readBody(request), 'startsAt', now());
+      const body = await readBody(request);
+      const startsAt = check.futureDate(body, 'startsAt', now());
       if (!canModifyBooking(booking!.status, actor, booking!.startsAt, now())) {
         throw new HttpError(409, 'Ya no podés cambiar este turno.');
       }
-      const next = { ...booking!, startsAt };
-      const result = await store.updateBooking(booking!, next, monthlyMax((await store.findBusinessById(booking!.businessId))!));
+      const shop = (await store.findBusinessById(booking!.businessId))!;
+      const result = await store.moveBooking(booking!, startsAt, await slotRules(shop, body.staffId, booking!.staffId));
       if (result === 'taken') throw taken();
       if (result === 'full') throw full();
       if (result === 'stale') throw new HttpError(409, STALE);
-      return [200, next];
+      return [200, result];
     },
 
     'POST /api/bookings/:id/status': async (request, id) => {
@@ -136,16 +156,45 @@ export function activityRoutes({ store, now, readBody, requireUser, requireBusin
       const actor = await actorFor(user.id, booking);
       const to = (await readBody(request)).status;
       const current = booking!;
-      let next: ServiceBooking;
+      let status: ServiceBooking['status'];
       if (to === 'cancelled' && canModifyBooking(current.status, actor, current.startsAt, now())) {
-        next = { ...current, status: 'cancelled' };
+        status = 'cancelled';
       } else if (to === 'done' && actor === 'business' && current.status === 'scheduled') {
-        next = { ...current, status: completeBooking(current.status, actor) };
+        status = completeBooking(current.status, actor);
       } else {
         throw new HttpError(409, NOT_ALLOWED);
       }
-      if ((await store.updateBooking(current, next, Infinity)) !== 'ok') throw new HttpError(409, STALE);
-      return [200, next];
+      if (!(await store.setBookingStatus(current, status))) throw new HttpError(409, STALE);
+      return [200, { ...current, status }];
+    },
+
+    'GET /api/staff': async (request) => {
+      await requireUser(request);
+      const itemId = new URL(request.url!, 'http://localhost').searchParams.get('itemId') ?? '';
+      const item = await store.findItemById(itemId);
+      if (!item || item.kind !== 'service') throw new HttpError(404, 'No encontramos ese servicio.');
+      const members = await team((await store.findBusinessById(item.businessId))!);
+      return [200, { staff: members.map(({ id, name }) => ({ id, name })) }];
+    },
+
+    'GET /api/me/staff': async (request) => {
+      const shop = await premiumShop(request);
+      return [200, { staff: await store.listStaff(shop.id) }];
+    },
+
+    'POST /api/me/staff': async (request) => {
+      const shop = await premiumShop(request);
+      const member: StaffMember = { id: randomUUID(), businessId: shop.id, name: check.text(await readBody(request), 'name', 80) };
+      await store.addStaff(member);
+      return [201, member];
+    },
+
+    'DELETE /api/me/staff/:id': async (request, id) => {
+      const shop = await requireBusiness(request);
+      const result = await store.removeStaff(shop.id, id, now());
+      if (result === 'missing') throw new HttpError(404, 'No encontramos ese empleado.');
+      if (result === 'busy') throw new HttpError(409, 'Tiene turnos agendados. Cambialos o cancelalos antes de quitarlo.');
+      return [200, { ok: true }];
     },
   };
 }

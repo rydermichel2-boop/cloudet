@@ -89,10 +89,22 @@ model Booking {
   name       String
   priceArs   Int
   startsAt   DateTime
+  staffId    String?
+  staffName  String?
   month      String
   status     String
   createdAt  DateTime @default(now())
 
   @@index([businessId, month])
   @@index([customerId])
+}
+
+model Staff {
+  id         String   @id
+  businessId String
+  name       String
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  @@index([businessId])
 }

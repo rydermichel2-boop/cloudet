@@ -78,3 +78,24 @@ test('turno: no se repite el horario en un comercio', async (t) => {
   await app.call('POST', `/api/bookings/${both[index].data.id}/status`, { status: 'cancelled' }, [buyer, stranger][index]);
   assert.equal((await move()).status, 200);
 });
+
+test('turno: en Premium cada empleado atiende a la misma hora', async (t) => {
+  const { app, owner, buyer, stranger, service } = await world();
+  t.after(() => app.server.close());
+  assert.equal((await app.call('POST', '/api/me/staff', { name: 'Ana' }, owner)).status, 403);
+  const shopId = (await app.call('GET', '/api/me', undefined, owner)).data.business.id;
+  await app.store.setPlan(shopId, 'premium', new Date('2027-02-01T00:00:00Z'));
+  const ana = (await app.call('POST', '/api/me/staff', { name: 'Ana' }, owner)).data.id;
+  const beto = (await app.call('POST', '/api/me/staff', { name: 'Beto' }, owner)).data.id;
+  const startsAt = '2027-01-10T10:00:00Z';
+  const book = (token: string, extra: object = {}) => app.call('POST', '/api/bookings', { itemId: service, startsAt, ...extra }, token);
+  const first = await book(buyer, { staffId: beto });
+  assert.equal(first.data.staffName, 'Beto');
+  assert.equal((await book(stranger, { staffId: beto })).status, 409);
+  assert.equal((await book(stranger)).data.staffId, ana);
+  assert.equal((await book(stranger)).status, 409);
+  assert.equal((await book(stranger, { staffId: 'nadie' })).status, 400);
+  assert.equal((await app.call('DELETE', `/api/me/staff/${ana}`, undefined, owner)).status, 409);
+  const list = await app.call('GET', `/api/staff?itemId=${service}`, undefined, buyer);
+  assert.equal(list.data.staff.length, 2);
+});

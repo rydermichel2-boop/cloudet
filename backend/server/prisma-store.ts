@@ -2,6 +2,7 @@
 import { PrismaClient, Prisma } from '@prisma/client';
 import { searchable } from '../../shared/domain/catalog.ts';
 import { monthKey } from '../../shared/domain/plans.ts';
+import { assignStaff } from '../../shared/domain/staff.ts';
 import { DuplicateError, type Business, type Store } from './store.ts';
 
 async function unique<T>(operation: Promise<T>): Promise<void> {
@@ -24,8 +25,9 @@ export function prismaStore(): Store {
     tx.booking.count({ where: { businessId, month, status: { not: 'cancelled' } } });
   const lock = (tx: Prisma.TransactionClient, businessId: string) =>
     tx.$queryRaw`SELECT "id" FROM "Business" WHERE "id" = ${businessId} FOR UPDATE`;
-  const taken = async (tx: Prisma.TransactionClient, b: { id: string; businessId: string; startsAt: Date }) =>
-    (await tx.booking.count({ where: { id: { not: b.id }, businessId: b.businessId, startsAt: b.startsAt, status: { not: 'cancelled' } } })) > 0;
+  const sameTime = (tx: Prisma.TransactionClient, b: { id: string; businessId: string }, startsAt: Date) =>
+    tx.booking.findMany({ where: { id: { not: b.id }, businessId: b.businessId, startsAt, status: { not: 'cancelled' } }, select: { staffId: true } });
+  const staffFields = { id: true, businessId: true, name: true } as const;
   return {
     createUser: (data) => unique(db.user.create({ data })),
     findUserByPhone: (phone) => db.user.findUnique({ where: { phone } }),
@@ -52,26 +54,43 @@ export function prismaStore(): Store {
     findOrder: (id) => db.order.findUnique({ where: { id } }) as any,
     listOrders: (where) => db.order.findMany({ where, orderBy: { createdAt: 'asc' } }) as any,
     async setOrderStatus(id, from, to) { return (await db.order.updateMany({ where: { id, status: from }, data: { status: to } })).count === 1; },
-    createBooking: (booking, max) => db.$transaction(async (tx) => {
+    createBooking: (booking, { max, team, requested }) => db.$transaction(async (tx) => {
       await lock(tx, booking.businessId);
+      const slot = assignStaff(team, await sameTime(tx, booking, booking.startsAt), requested);
+      if (!slot) return 'taken' as const;
       const month = monthKey(booking.startsAt);
-      if (await taken(tx, booking)) return 'taken' as const;
       if ((await booked(tx, booking.businessId, month)) >= max) return 'full' as const;
-      await tx.booking.create({ data: { ...booking, month } });
-      return 'ok' as const;
+      const saved = { ...booking, ...slot };
+      await tx.booking.create({ data: { ...saved, month } });
+      return saved;
     }),
     findBooking: (id) => db.booking.findUnique({ where: { id } }).then((b) => b && (({ month: _, ...rest }) => rest)(b)) as any,
     listBookings: (where) => db.booking.findMany({ where, orderBy: { startsAt: 'asc' } }).then((all) => all.map(({ month: _, ...rest }) => rest)) as any,
-    updateBooking: (previous, next, max) => db.$transaction(async (tx) => {
-      await lock(tx, next.businessId);
-      if (next.status !== 'cancelled' && (await taken(tx, next))) return 'taken' as const;
-      const month = monthKey(next.startsAt);
-      if (month !== monthKey(previous.startsAt) && (await booked(tx, next.businessId, month)) >= max) return 'full' as const;
+    moveBooking: (previous, startsAt, { max, team, requested }) => db.$transaction(async (tx) => {
+      await lock(tx, previous.businessId);
+      const slot = assignStaff(team, await sameTime(tx, previous, startsAt), requested);
+      if (!slot) return 'taken' as const;
+      const month = monthKey(startsAt);
+      if (month !== monthKey(previous.startsAt) && (await booked(tx, previous.businessId, month)) >= max) return 'full' as const;
       const result = await tx.booking.updateMany({
         where: { id: previous.id, status: previous.status, startsAt: previous.startsAt },
-        data: { status: next.status, startsAt: next.startsAt, month },
+        data: { ...slot, startsAt, month },
       });
-      return result.count === 1 ? ('ok' as const) : ('stale' as const);
+      return result.count === 1 ? { ...previous, ...slot, startsAt } : ('stale' as const);
+    }),
+    async setBookingStatus(previous, status) {
+      const where = { id: previous.id, status: previous.status, startsAt: previous.startsAt };
+      return (await db.booking.updateMany({ where, data: { status } })).count === 1;
+    },
+    async setPlan(id, plan, paidUntil) { await db.business.update({ where: { id }, data: { plan, paidUntil } }); },
+    async addStaff(member) { await db.staff.create({ data: member }); },
+    listStaff: (businessId) => db.staff.findMany({ where: { businessId, active: true }, select: staffFields, orderBy: { createdAt: 'asc' } }),
+    removeStaff: (businessId, id, now) => db.$transaction(async (tx) => {
+      await lock(tx, businessId);
+      if (!(await tx.staff.findFirst({ where: { id, businessId, active: true } }))) return 'missing' as const;
+      if (await tx.booking.count({ where: { staffId: id, status: 'scheduled', startsAt: { gte: now } } })) return 'busy' as const;
+      await tx.staff.update({ where: { id }, data: { active: false } });
+      return 'ok' as const;
     }),
     async updateItem(item) { await db.item.update({ where: { id: item.id }, data: { ...item, searchText: searchText(item) } }); },
     async deleteItem(businessId, id) { return (await db.item.deleteMany({ where: { businessId, id } })).count === 1; },

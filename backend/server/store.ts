@@ -3,6 +3,7 @@ import type { BusinessData } from '../../shared/domain/accounts.ts';
 import { monthKey, type PlanId } from '../../shared/domain/plans.ts';
 import type { OrderStatus } from '../../shared/domain/activity.ts';
 import type { Order, ServiceBooking } from '../../shared/domain/records.ts';
+import { assignStaff, type StaffMember } from '../../shared/domain/staff.ts';
 import { searchable, type Item, type ItemData, type SearchResult } from '../../shared/domain/catalog.ts';
 
 export type Purpose = 'register' | 'reset';
@@ -11,6 +12,10 @@ export type Business = BusinessData & { id: string; ownerId: string; plan: PlanI
 export type StoredChallenge = Challenge & { sentAt: Date };
 
 export type Owner = { customerId: string } | { businessId: string };
+
+/** `team`: empleados que pueden atender (vacío si el plan no es Premium). */
+export interface SlotRules { max: number; team: StaffMember[]; requested: string | null }
+export type BookingResult = ServiceBooking | 'taken' | 'full';
 
 export class DuplicateError extends Error {
   field: string;
@@ -42,12 +47,19 @@ export interface Store {
   listOrders(owner: Owner): Promise<Order[]>;
   /** Devuelve false si el estado ya no es `from`. */
   setOrderStatus(id: string, from: OrderStatus, to: OrderStatus): Promise<boolean>;
-  /** 'taken': el horario ya está reservado; 'full': el comercio llegó a `max` turnos ese mes. */
-  createBooking(booking: ServiceBooking, max: number): Promise<'ok' | 'taken' | 'full'>;
+  /** Guarda el turno con su empleado. 'taken': sin lugar a esa hora; 'full': tope mensual. */
+  createBooking(booking: ServiceBooking, rules: SlotRules): Promise<BookingResult>;
   findBooking(id: string): Promise<ServiceBooking | null>;
   listBookings(owner: Owner): Promise<ServiceBooking[]>;
-  /** El límite solo se controla al pasar el turno a otro mes. */
-  updateBooking(previous: ServiceBooking, next: ServiceBooking, max: number): Promise<'ok' | 'stale' | 'taken' | 'full'>;
+  /** Cambia el horario. El tope solo se controla al pasar a otro mes. */
+  moveBooking(previous: ServiceBooking, startsAt: Date, rules: SlotRules): Promise<BookingResult | 'stale'>;
+  /** Terminar o cancelar. Devuelve false si el turno cambió mientras tanto. */
+  setBookingStatus(previous: ServiceBooking, status: ServiceBooking['status']): Promise<boolean>;
+  setPlan(businessId: string, plan: PlanId, paidUntil: Date | null): Promise<void>;
+  addStaff(member: StaffMember): Promise<void>;
+  listStaff(businessId: string): Promise<StaffMember[]>;
+  /** 'busy': tiene turnos agendados desde `now`. */
+  removeStaff(businessId: string, id: string, now: Date): Promise<'ok' | 'busy' | 'missing'>;
   getChallenge(phone: string, purpose: Purpose): Promise<StoredChallenge | null>;
   saveChallenge(phone: string, purpose: Purpose, challenge: StoredChallenge): Promise<void>;
   /** Solo guarda si nadie más la modificó; devuelve false en caso contrario. */
@@ -68,9 +80,10 @@ export function memoryStore(): Store {
     'customerId' in owner ? record.customerId === owner.customerId : record.businessId === owner.businessId;
   const booked = (businessId: string, month: string) => [...bookings.values()]
     .filter((b) => b.businessId === businessId && b.status !== 'cancelled' && monthKey(b.startsAt) === month).length;
-  const taken = (booking: ServiceBooking) => [...bookings.values()].some((b) =>
+  const staff = new Map<string, StaffMember & { active: boolean }>();
+  const sameTime = (booking: ServiceBooking, startsAt: Date) => [...bookings.values()].filter((b) =>
     b.id !== booking.id && b.businessId === booking.businessId && b.status !== 'cancelled' &&
-    b.startsAt.getTime() === booking.startsAt.getTime());
+    b.startsAt.getTime() === startsAt.getTime());
   return {
     async createUser(user) {
       for (const other of users.values()) {
@@ -125,20 +138,44 @@ export function memoryStore(): Store {
       orders.set(id, { ...order, status: to });
       return true;
     },
-    async createBooking(booking, max) {
-      if (taken(booking)) return 'taken';
+    async createBooking(booking, { max, team, requested }) {
+      const slot = assignStaff(team, sameTime(booking, booking.startsAt), requested);
+      if (!slot) return 'taken';
       if (booked(booking.businessId, monthKey(booking.startsAt)) >= max) return 'full';
-      bookings.set(booking.id, booking);
-      return 'ok';
+      const saved = { ...booking, ...slot };
+      bookings.set(saved.id, saved);
+      return saved;
     },
     async findBooking(id) { return bookings.get(id) ?? null; },
     async listBookings(owner) { return [...bookings.values()].filter((b) => belongs(b, owner)); },
-    async updateBooking(previous, next, max) {
+    async moveBooking(previous, startsAt, { max, team, requested }) {
       if (bookings.get(previous.id) !== previous) return 'stale';
-      if (next.status !== 'cancelled' && taken(next)) return 'taken';
-      const month = monthKey(next.startsAt);
-      if (month !== monthKey(previous.startsAt) && booked(next.businessId, month) >= max) return 'full';
+      const slot = assignStaff(team, sameTime(previous, startsAt), requested);
+      if (!slot) return 'taken';
+      const month = monthKey(startsAt);
+      if (month !== monthKey(previous.startsAt) && booked(previous.businessId, month) >= max) return 'full';
+      const next = { ...previous, ...slot, startsAt };
       bookings.set(next.id, next);
+      return next;
+    },
+    async setBookingStatus(previous, status) {
+      if (bookings.get(previous.id) !== previous) return false;
+      bookings.set(previous.id, { ...previous, status });
+      return true;
+    },
+    async setPlan(businessId, plan, paidUntil) {
+      const shop = businesses.get(businessId);
+      if (shop) businesses.set(businessId, { ...shop, plan, paidUntil });
+    },
+    async addStaff(member) { staff.set(member.id, { ...member, active: true }); },
+    async listStaff(businessId) {
+      return [...staff.values()].filter((m) => m.businessId === businessId && m.active).map(({ active: _, ...m }) => m);
+    },
+    async removeStaff(businessId, id, now) {
+      const member = staff.get(id);
+      if (!member?.active || member.businessId !== businessId) return 'missing';
+      if ([...bookings.values()].some((b) => b.staffId === id && b.status === 'scheduled' && b.startsAt >= now)) return 'busy';
+      staff.set(id, { ...member, active: false });
       return 'ok';
     },
     async getChallenge(phone, purpose) { return challenges.get(`${purpose}:${phone}`) ?? null; },

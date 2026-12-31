@@ -58,7 +58,10 @@ npm run db:migrate
 | POST /api/orders | items: [{itemId, quantity}] | Sí |
 | GET /api/orders · GET /api/me/orders | compras propias · pedidos recibidos | Sí · Comercio |
 | POST /api/orders/:id/status | status (`in_process`, `delivered`, `cancelled`) | Comprador o comercio |
-| POST /api/bookings | itemId, startsAt (ISO con zona horaria) | Sí |
+| POST /api/bookings | itemId, startsAt (ISO con zona horaria), staffId opcional | Sí |
+| GET /api/staff?itemId= | | Sí |
+| GET y POST /api/me/staff | name | Comercio Premium |
+| DELETE /api/me/staff/:id | | Comercio |
 | GET /api/bookings · GET /api/me/bookings | turnos propios · turnos recibidos | Sí · Comercio |
 | PUT /api/bookings/:id | startsAt | Comprador o comercio |
 | POST /api/bookings/:id/status | status (`done`, `cancelled`) | Comprador o comercio |
@@ -83,6 +86,6 @@ La sesión va en `Authorization: Bearer <token>` y dura hasta cerrar sesión o c
 
 - Cada pedido es de un solo comercio; el precio lo calcula el servidor y queda copiado.
 - El tope de turnos cuenta por mes del turno (hora de Argentina). Los cancelados no cuentan.
-- Un comercio no admite dos turnos con la misma fecha y hora. Todavía no hay duración por servicio, horarios de atención ni turnos por empleado.
+- Un comercio no admite dos turnos con la misma fecha y hora. En Premium atiende uno por empleado: el cliente puede elegirlo (`staffId`) o se asigna el primero libre. Todavía no hay duración por servicio ni horarios de atención.
 - Nadie puede comprar ni reservar en su propio comercio. El comercio ve el teléfono de quien compra o reserva.
 - Todavía no hay avisos, cupones ni reseñas.
