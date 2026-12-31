@@ -13,6 +13,7 @@ export function Business({ me, tab }: { me: Me; tab: string }) {
   return (
     <>
       <h1>{me.business.businessName}</h1>
+      <p><a href={`#/local/${me.business.slug}`}>Ver cómo lo ven tus clientes</a></p>
       <nav className="tabs">{Object.entries(TABS).map(([key, label]) =>
         <a key={key} href={`#/comercio/${key}`} aria-current={key === current ? 'page' : undefined}>{label}</a>)}</nav>
       {current === 'catalogo' && <Catalog />}

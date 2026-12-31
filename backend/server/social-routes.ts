@@ -20,6 +20,15 @@ export function socialRoutes({ store, now, readBody, requireUser }: Context): Re
   }
 
   return {
+    // Página pública del comercio (con sesión). No expone teléfono ni dueño.
+    'GET /api/businesses/:id': async (request, slug) => {
+      await requireUser(request);
+      const shop = await shopBySlug(slug);
+      const items = (await store.listItems(shop.id)).map(({ id, kind, name, description, priceArs }) => ({ id, kind, name, description, priceArs }));
+      const { businessName, category, address, city } = shop;
+      return [200, { business: { businessName, slug: shop.slug, category, address, city }, items }];
+    },
+
     'GET /api/businesses/:id/reviews': async (request, slug) => {
       const { user } = await requireUser(request);
       const shop = await shopBySlug(slug);

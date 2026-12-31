@@ -9,7 +9,9 @@ import { Activity } from './pages/activity.tsx';
 import { Auth } from './pages/auth.tsx';
 import { Business } from './pages/business.tsx';
 import { Messages } from './pages/messages.tsx';
-import { Search } from './pages/search.tsx';
+import { Search, type LastSearch } from './pages/search.tsx';
+import { Shop } from './pages/shop.tsx';
+import type { Cart } from './items.tsx';
 import './styles.css';
 
 const useRoute = () => {
@@ -27,8 +29,12 @@ function App() {
   const [loading, setLoading] = useState(hasToken());
   const [error, setError] = useState('');
   const [page = '', param = ''] = useRoute();
+  const [cart, setCart] = useState<Cart | null>(null);
+  const [last, setLast] = useState<LastSearch>({ q: '', city: '', results: null });
 
-  const leave = useCallback(() => { setMe(null); location.hash = ''; }, []);
+  const leave = useCallback(() => {
+    setMe(null); setCart(null); setLast({ q: '', city: '', results: null }); location.hash = '';
+  }, []);
   const refresh = useCallback(async () => {
     try { setMe(await api.get<Me>('/me')); setError(''); }
     catch (e) { if (hasToken()) setError((e as Error).message); }
@@ -54,7 +60,8 @@ function App() {
           : page === 'mensajes' ? <Messages me={me} withId={param} />
           : page === 'comercio' ? <Business me={me} tab={param} />
           : page === 'cuenta' ? <Account me={me} refresh={refresh} leave={leave} />
-          : <Search />}
+          : page === 'local' && param ? <Shop key={param} slug={param} cart={cart} setCart={setCart} />
+          : <Search cart={cart} setCart={setCart} last={last} setLast={setLast} />}
       </main>
     </>
   );

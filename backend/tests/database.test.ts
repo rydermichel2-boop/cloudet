@@ -60,3 +60,17 @@ test('base: el comercio ve quién le escribió', async (t) => {
   const { conversations } = (await app.call('GET', '/api/conversations', undefined, owner)).data;
   assert.deepEqual(conversations.map((c: { phone: string }) => c.phone), ['+5491100000002']);
 });
+
+test('base: página del comercio con sus ítems y sin datos privados', async (t) => {
+  const app = await setup();
+  t.after(() => app.server.close());
+  const owner = (await app.register('+5491100000001', 'a@x.com')).data.token;
+  await app.call('POST', '/api/me/business', shop, owner);
+  await app.call('POST', '/api/me/items', { kind: 'product', name: 'Yerba', priceArs: 100 }, owner);
+  const page = await app.call('GET', '/api/businesses/local', undefined, owner);
+  assert.equal(page.status, 200);
+  assert.deepEqual(Object.keys(page.data.business).sort(), ['address', 'businessName', 'category', 'city', 'slug']);
+  assert.deepEqual(page.data.items.map((i: { name: string }) => i.name), ['Yerba']);
+  assert.equal((await app.call('GET', '/api/businesses/local')).status, 401);
+  assert.equal((await app.call('GET', '/api/businesses/no-existe', undefined, owner)).status, 404);
+});

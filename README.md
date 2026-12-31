@@ -72,6 +72,7 @@ Prisma usa el adaptador `pg` (`engineType = "client"`), sin motor de consultas b
 | GET /api/staff?itemId= | | Sí |
 | GET y POST /api/me/staff | name | Comercio Premium |
 | DELETE /api/me/staff/:id | | Comercio |
+| GET /api/businesses/:slug | | Sí |
 | GET /api/businesses/:slug/reviews | | Sí |
 | PUT y DELETE /api/businesses/:slug/review | rating (1 a 5), comment | Quien compró o se atendió |
 | GET /api/favorites | | Sí |
@@ -91,7 +92,6 @@ La sesión va en `Authorization: Bearer <token>` y dura hasta cerrar sesión o c
 - Falta límite de SMS y de intentos por IP. El bloqueo de ingreso se guarda en memoria.
 - Tipos: `npm run typecheck`.
 - `npm run web:build` genera `web/dist`. La API no sirve esos archivos: en el VPS hace falta un proxy inverso (Caddy o Nginx) que los sirva y mande `/api` al backend.
-- No hay pantalla para ver los ítems de un comercio por su enlace (falta la ruta en la API); desde favoritos se ven reseñas y mensajes.
 
 ### Catálogo
 

@@ -1,6 +1,5 @@
 import { api, setToken, type Me } from '../api.ts';
 import { Empty, Field, Form, Loaded, useAction, useLoad, when } from '../ui.tsx';
-import { Shop } from './search.tsx';
 
 export function Account({ me, refresh, leave }: { me: Me; refresh: () => Promise<void>; leave: () => void }) {
   const favorites = useLoad('/favorites');
@@ -19,10 +18,9 @@ export function Account({ me, refresh, leave }: { me: Me; refresh: () => Promise
       <Loaded state={favorites}>{(d) => (d.favorites.length === 0 ? <Empty>Guardá comercios desde Buscar.</Empty> :
         <ul className="list">{d.favorites.map((f: any) => (
           <li key={f.slug}>
-            <h3>{f.businessName}</h3>
+            <h3><a href={`#/local/${f.slug}`}>{f.businessName}</a></h3>
             <p className="muted">{f.category}, {f.address}, {f.city}</p>
             <button className="link" onClick={() => run(async () => { await api.del(`/favorites/${f.slug}`); await favorites.reload(); })}>Quitar de favoritos</button>
-            <details><summary>Reseñas y mensajes</summary><Shop slug={f.slug} /></details>
           </li>
         ))}</ul>)}</Loaded>
 
