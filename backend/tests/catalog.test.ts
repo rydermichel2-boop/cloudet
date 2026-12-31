@@ -34,7 +34,10 @@ test('Gratis admite 30 y borrar libera lugar', async (t) => {
   assert.equal(created.filter((r) => r.status === 201).length, 30);
   assert.equal(created.filter((r) => r.status === 403).length, 1);
   const list = (await app.call('GET', '/api/me/items', undefined, token)).data;
-  assert.deepEqual([list.used, list.max, list.plan], [30, 30, 'free']);
+  assert.deepEqual([list.products, list.plan], [{ used: 30, max: 30 }, 'free']);
+  const service = await app.call('POST', '/api/me/items', { ...item, kind: 'service' }, token);
+  assert.equal(service.status, 201);
+  assert.equal((await app.call('PUT', `/api/me/items/${service.data.id}`, item, token)).status, 400);
   await app.call('DELETE', `/api/me/items/${list.items[0].id}`, undefined, token);
   assert.equal((await app.call('POST', '/api/me/items', item, token)).status, 201);
 });

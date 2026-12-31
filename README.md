@@ -68,6 +68,6 @@ La sesión va en `Authorization: Bearer <token>` y dura hasta cerrar sesión o c
 
 ### Catálogo
 
-- Productos y servicios cuentan juntos para el límite de 30 del plan Gratis.
+- Productos y servicios se cuentan por separado. El límite de 30 del plan Gratis es para productos; los servicios no tienen límite definido.
 - La búsqueda ignora mayúsculas y tildes, devuelve hasta 50 resultados y todavía no ordena por cercanía.
 - No hay fotos ni forma de cambiar de plan.

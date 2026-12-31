@@ -24,7 +24,7 @@ export interface Store {
   deleteUserSessions(userId: string): Promise<void>;
   createBusiness(business: Business): Promise<void>;
   findBusinessByOwner(ownerId: string): Promise<Business | null>;
-  /** Cuenta y guarda en un solo paso; devuelve false si ya se llegó a `max`. */
+  /** Cuenta los del mismo tipo y guarda en un solo paso; devuelve false si ya se llegó a `max`. */
   createItem(item: Item, max: number): Promise<boolean>;
   listItems(businessId: string): Promise<Item[]>;
   findItem(businessId: string, id: string): Promise<Item | null>;
@@ -69,7 +69,7 @@ export function memoryStore(): Store {
     },
     async findBusinessByOwner(ownerId) { return [...businesses.values()].find((b) => b.ownerId === ownerId) ?? null; },
     async createItem(item, max) {
-      if (ofBusiness(item.businessId).length >= max) return false;
+      if (ofBusiness(item.businessId).filter((i) => i.kind === item.kind).length >= max) return false;
       items.set(item.id, { ...item });
       return true;
     },

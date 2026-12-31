@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { upgradeToBusiness } from '../../shared/domain/accounts.ts';
-import { searchable, type Item } from '../../shared/domain/catalog.ts';
+import { searchable, type Item, type ItemKind } from '../../shared/domain/catalog.ts';
 import { effectivePlan, PLANS } from '../../shared/domain/plans.ts';
 import { createChallenge, verifyCode } from './sms-code.ts';
 import { DuplicateError, type Purpose, type Store, type User } from './store.ts';
@@ -175,16 +175,21 @@ export function createApp({ store, secret, sendSms, now = () => new Date() }: De
       const business = await requireBusiness(request);
       const plan = effectivePlan(business.plan, business.paidUntil, now());
       const items = await store.listItems(business.id);
-      const max = PLANS[plan].maxProducts;
-      return [200, { items, plan, used: items.length, max: Number.isFinite(max) ? max : null }];
+      const usage = (kind: ItemKind, max: number) => ({
+        used: items.filter((i) => i.kind === kind).length,
+        max: Number.isFinite(max) ? max : null,
+      });
+      return [200, { items, plan, products: usage('product', PLANS[plan].maxProducts), services: usage('service', PLANS[plan].maxServices) }];
     },
 
     'POST /api/me/items': async (request) => {
       const business = await requireBusiness(request);
       const item: Item = { ...check.item(await readBody(request)), id: randomUUID(), businessId: business.id };
       const plan = effectivePlan(business.plan, business.paidUntil, now());
-      if (!(await store.createItem(item, PLANS[plan].maxProducts))) {
-        throw new HttpError(403, `Llegaste al límite de ${PLANS[plan].maxProducts} productos y servicios de tu plan.`);
+      const [max, label] = item.kind === 'product'
+        ? [PLANS[plan].maxProducts, 'productos'] : [PLANS[plan].maxServices, 'servicios'];
+      if (!(await store.createItem(item, max))) {
+        throw new HttpError(403, `Llegaste al límite de ${max} ${label} de tu plan.`);
       }
       return [201, item];
     },
@@ -192,6 +197,8 @@ export function createApp({ store, secret, sendSms, now = () => new Date() }: De
     'PUT /api/me/items/:id': async (request, id) => {
       const current = await requireItem(request, id);
       const item: Item = { ...check.item(await readBody(request)), id: current.id, businessId: current.businessId };
+      // Cambiar el tipo permitiría saltear el límite.
+      if (item.kind !== current.kind) throw new HttpError(400, 'No se puede cambiar un producto por un servicio ni al revés.');
       await store.updateItem(item);
       return [200, item];
     },

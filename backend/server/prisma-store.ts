@@ -33,7 +33,7 @@ export function prismaStore(): Store {
     createItem: (item, max) => db.$transaction(async (tx) => {
       // Bloquea el comercio para que dos altas a la vez no superen el límite.
       await tx.$queryRaw`SELECT "id" FROM "Business" WHERE "id" = ${item.businessId} FOR UPDATE`;
-      if ((await tx.item.count({ where: { businessId: item.businessId } })) >= max) return false;
+      if ((await tx.item.count({ where: { businessId: item.businessId, kind: item.kind } })) >= max) return false;
       await tx.item.create({ data: { ...item, searchText: searchText(item) } });
       return true;
     }),

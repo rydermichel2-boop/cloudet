@@ -1,9 +1,9 @@
 export type PlanId = 'free' | 'starter' | 'premium';
 
 export const PLANS = {
-  free: { name: 'Gratis', monthlyArs: 0, maxProducts: 30, maxMonthlyBookings: 15, maxBranches: 1, maxSellersPerBranch: 0, staffBookings: false },
-  starter: { name: 'Starter', monthlyArs: 15000, maxProducts: Infinity, maxMonthlyBookings: Infinity, maxBranches: 1, maxSellersPerBranch: 0, staffBookings: false },
-  premium: { name: 'Premium', monthlyArs: 30000, maxProducts: Infinity, maxMonthlyBookings: Infinity, maxBranches: 5, maxSellersPerBranch: 5, staffBookings: true },
+  free: { name: 'Gratis', monthlyArs: 0, maxProducts: 30, maxServices: Infinity, maxMonthlyBookings: 15, maxBranches: 1, maxSellersPerBranch: 0, staffBookings: false },
+  starter: { name: 'Starter', monthlyArs: 15000, maxProducts: Infinity, maxServices: Infinity, maxMonthlyBookings: Infinity, maxBranches: 1, maxSellersPerBranch: 0, staffBookings: false },
+  premium: { name: 'Premium', monthlyArs: 30000, maxProducts: Infinity, maxServices: Infinity, maxMonthlyBookings: Infinity, maxBranches: 5, maxSellersPerBranch: 5, staffBookings: true },
 } as const;
 
 export const GRACE_DAYS = 7;
