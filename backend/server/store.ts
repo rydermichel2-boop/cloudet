@@ -42,12 +42,12 @@ export interface Store {
   listOrders(owner: Owner): Promise<Order[]>;
   /** Devuelve false si el estado ya no es `from`. */
   setOrderStatus(id: string, from: OrderStatus, to: OrderStatus): Promise<boolean>;
-  /** Devuelve false si el comercio ya tiene `max` turnos sin cancelar ese mes. */
-  createBooking(booking: ServiceBooking, max: number): Promise<boolean>;
+  /** 'taken': el horario ya está reservado; 'full': el comercio llegó a `max` turnos ese mes. */
+  createBooking(booking: ServiceBooking, max: number): Promise<'ok' | 'taken' | 'full'>;
   findBooking(id: string): Promise<ServiceBooking | null>;
   listBookings(owner: Owner): Promise<ServiceBooking[]>;
   /** El límite solo se controla al pasar el turno a otro mes. */
-  updateBooking(previous: ServiceBooking, next: ServiceBooking, max: number): Promise<'ok' | 'stale' | 'full'>;
+  updateBooking(previous: ServiceBooking, next: ServiceBooking, max: number): Promise<'ok' | 'stale' | 'taken' | 'full'>;
   getChallenge(phone: string, purpose: Purpose): Promise<StoredChallenge | null>;
   saveChallenge(phone: string, purpose: Purpose, challenge: StoredChallenge): Promise<void>;
   /** Solo guarda si nadie más la modificó; devuelve false en caso contrario. */
@@ -68,6 +68,9 @@ export function memoryStore(): Store {
     'customerId' in owner ? record.customerId === owner.customerId : record.businessId === owner.businessId;
   const booked = (businessId: string, month: string) => [...bookings.values()]
     .filter((b) => b.businessId === businessId && b.status !== 'cancelled' && monthKey(b.startsAt) === month).length;
+  const taken = (booking: ServiceBooking) => [...bookings.values()].some((b) =>
+    b.id !== booking.id && b.businessId === booking.businessId && b.status !== 'cancelled' &&
+    b.startsAt.getTime() === booking.startsAt.getTime());
   return {
     async createUser(user) {
       for (const other of users.values()) {
@@ -123,14 +126,16 @@ export function memoryStore(): Store {
       return true;
     },
     async createBooking(booking, max) {
-      if (booked(booking.businessId, monthKey(booking.startsAt)) >= max) return false;
+      if (taken(booking)) return 'taken';
+      if (booked(booking.businessId, monthKey(booking.startsAt)) >= max) return 'full';
       bookings.set(booking.id, booking);
-      return true;
+      return 'ok';
     },
     async findBooking(id) { return bookings.get(id) ?? null; },
     async listBookings(owner) { return [...bookings.values()].filter((b) => belongs(b, owner)); },
     async updateBooking(previous, next, max) {
       if (bookings.get(previous.id) !== previous) return 'stale';
+      if (next.status !== 'cancelled' && taken(next)) return 'taken';
       const month = monthKey(next.startsAt);
       if (month !== monthKey(previous.startsAt) && booked(next.businessId, month) >= max) return 'full';
       bookings.set(next.id, next);

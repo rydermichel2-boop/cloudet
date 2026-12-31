@@ -83,6 +83,6 @@ La sesión va en `Authorization: Bearer <token>` y dura hasta cerrar sesión o c
 
 - Cada pedido es de un solo comercio; el precio lo calcula el servidor y queda copiado.
 - El tope de turnos cuenta por mes del turno (hora de Argentina). Los cancelados no cuentan.
-- No hay horarios de atención ni control de superposición: dos personas pueden reservar el mismo horario.
+- Un comercio no admite dos turnos con la misma fecha y hora. Todavía no hay duración por servicio, horarios de atención ni turnos por empleado.
 - Nadie puede comprar ni reservar en su propio comercio. El comercio ve el teléfono de quien compra o reserva.
 - Todavía no hay avisos, cupones ni reseñas.

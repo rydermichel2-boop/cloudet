@@ -53,7 +53,7 @@ test('turno: 15 por mes en Gratis', async (t) => {
   const { app, owner, buyer, service } = await world();
   t.after(() => app.server.close());
   const book = (startsAt: string) => app.call('POST', '/api/bookings', { itemId: service, startsAt }, buyer);
-  const results = await Promise.all(Array.from({ length: 16 }, () => book('2027-01-10T10:00:00Z')));
+  const results = await Promise.all(Array.from({ length: 16 }, (_, i) => book(`2027-01-10T10:${String(i).padStart(2, '0')}:00Z`)));
   assert.equal(results.filter((r) => r.status === 201).length, 15);
   // 1 de febrero 02:00 UTC todavía es enero en Argentina.
   assert.equal((await book('2027-02-01T02:00:00Z')).status, 409);
@@ -63,4 +63,18 @@ test('turno: 15 por mes en Gratis', async (t) => {
   const first = results.find((r) => r.status === 201)!.data.id;
   await app.call('POST', `/api/bookings/${first}/status`, { status: 'cancelled' }, owner);
   assert.equal((await book('2027-01-12T10:00:00Z')).status, 201);
+});
+
+test('turno: no se repite el horario en un comercio', async (t) => {
+  const { app, buyer, stranger, service } = await world();
+  t.after(() => app.server.close());
+  const book = (token: string, startsAt: string) => app.call('POST', '/api/bookings', { itemId: service, startsAt }, token);
+  const both = await Promise.all([book(buyer, '2027-01-10T10:00:00Z'), book(stranger, '2027-01-10T07:00:00-03:00')]);
+  assert.deepEqual(both.map((r) => r.status).sort(), [201, 409]);
+  const other = await book(buyer, '2027-01-10T11:00:00Z');
+  const move = () => app.call('PUT', `/api/bookings/${other.data.id}`, { startsAt: '2027-01-10T10:00:00Z' }, buyer);
+  assert.equal((await move()).status, 409);
+  const index = both.findIndex((r) => r.status === 201);
+  await app.call('POST', `/api/bookings/${both[index].data.id}/status`, { status: 'cancelled' }, [buyer, stranger][index]);
+  assert.equal((await move()).status, 200);
 });

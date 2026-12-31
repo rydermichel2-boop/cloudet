@@ -24,6 +24,8 @@ export function prismaStore(): Store {
     tx.booking.count({ where: { businessId, month, status: { not: 'cancelled' } } });
   const lock = (tx: Prisma.TransactionClient, businessId: string) =>
     tx.$queryRaw`SELECT "id" FROM "Business" WHERE "id" = ${businessId} FOR UPDATE`;
+  const taken = async (tx: Prisma.TransactionClient, b: { id: string; businessId: string; startsAt: Date }) =>
+    (await tx.booking.count({ where: { id: { not: b.id }, businessId: b.businessId, startsAt: b.startsAt, status: { not: 'cancelled' } } })) > 0;
   return {
     createUser: (data) => unique(db.user.create({ data })),
     findUserByPhone: (phone) => db.user.findUnique({ where: { phone } }),
@@ -53,14 +55,16 @@ export function prismaStore(): Store {
     createBooking: (booking, max) => db.$transaction(async (tx) => {
       await lock(tx, booking.businessId);
       const month = monthKey(booking.startsAt);
-      if ((await booked(tx, booking.businessId, month)) >= max) return false;
+      if (await taken(tx, booking)) return 'taken' as const;
+      if ((await booked(tx, booking.businessId, month)) >= max) return 'full' as const;
       await tx.booking.create({ data: { ...booking, month } });
-      return true;
+      return 'ok' as const;
     }),
     findBooking: (id) => db.booking.findUnique({ where: { id } }).then((b) => b && (({ month: _, ...rest }) => rest)(b)) as any,
     listBookings: (where) => db.booking.findMany({ where, orderBy: { startsAt: 'asc' } }).then((all) => all.map(({ month: _, ...rest }) => rest)) as any,
     updateBooking: (previous, next, max) => db.$transaction(async (tx) => {
       await lock(tx, next.businessId);
+      if (next.status !== 'cancelled' && (await taken(tx, next))) return 'taken' as const;
       const month = monthKey(next.startsAt);
       if (month !== monthKey(previous.startsAt) && (await booked(tx, next.businessId, month)) >= max) return 'full' as const;
       const result = await tx.booking.updateMany({

@@ -46,6 +46,8 @@ export function activityRoutes({ store, now, readBody, requireUser, requireBusin
   const monthlyMax = (shop: Business) => PLANS[effectivePlan(shop.plan, shop.paidUntil, now())].maxMonthlyBookings;
   const full = () => new HttpError(409, 'El comercio no tiene más turnos disponibles en ese mes.');
 
+  const taken = () => new HttpError(409, 'Ese horario ya está reservado.');
+
   return {
     'POST /api/orders': async (request) => {
       const { user } = await requireUser(request);
@@ -96,7 +98,9 @@ export function activityRoutes({ store, now, readBody, requireUser, requireBusin
         id: randomUUID(), businessId: shop.id, customerId: user.id, status: 'scheduled',
         itemId: item.id, name: item.name, priceArs: item.priceArs, startsAt, createdAt: now(),
       };
-      if (!(await store.createBooking(booking, monthlyMax(shop)))) throw full();
+      const result = await store.createBooking(booking, monthlyMax(shop));
+      if (result === 'taken') throw taken();
+      if (result === 'full') throw full();
       return [201, await forCustomer(booking)];
     },
 
@@ -120,6 +124,7 @@ export function activityRoutes({ store, now, readBody, requireUser, requireBusin
       }
       const next = { ...booking!, startsAt };
       const result = await store.updateBooking(booking!, next, monthlyMax((await store.findBusinessById(booking!.businessId))!));
+      if (result === 'taken') throw taken();
       if (result === 'full') throw full();
       if (result === 'stale') throw new HttpError(409, STALE);
       return [200, next];

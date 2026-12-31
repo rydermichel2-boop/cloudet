@@ -64,7 +64,7 @@ export function orderLines(body: Record<string, unknown>): { itemId: string; qua
 export function futureDate(body: Record<string, unknown>, key: string, now: Date): Date {
   const value = text(body, key, 40);
   const date = new Date(value);
-  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/.test(value) || !(date.getTime() > now.getTime())) {
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/.test(value) || !(date.getTime() > now.getTime()) || date.getTime() % 60_000 !== 0) {
     throw new HttpError(400, 'Elegí una fecha y hora futura.');
   }
   return date;
