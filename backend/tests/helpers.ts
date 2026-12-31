@@ -1,11 +1,28 @@
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../server/app.ts';
-import { memoryStore } from '../server/store.ts';
+import { after } from 'node:test';
+import { memoryStore, type Store } from '../server/store.ts';
+
+// Con TEST_DATABASE_URL los mismos tests corren contra PostgreSQL. Vacía esa base: usá una solo de pruebas.
+async function createStore(): Promise<Store> {
+  const url = process.env.TEST_DATABASE_URL;
+  if (!url) return memoryStore();
+  const { PrismaClient } = await import('@prisma/client');
+  const { PrismaPg } = await import('@prisma/adapter-pg');
+  const { prismaStore } = await import('../server/prisma-store.ts');
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
+  const tables = await db.$queryRaw<{ tablename: string }[]>`SELECT tablename::text AS tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
+  await db.$executeRawUnsafe(`TRUNCATE ${tables.map((t) => `"${t.tablename}"`).join(', ')} RESTART IDENTITY CASCADE`);
+  await db.$disconnect();
+  const store = prismaStore(url);
+  after(() => store.close());
+  return store;
+}
 
 export async function setup() {
   const messages: string[] = [];
   let time = Date.parse('2027-01-01T12:00:00Z');
-  const store = memoryStore();
+  const store = await createStore();
   const server = createApp({
     store, adminPhones: ['+5491100000003'], messageKey: Buffer.alloc(32, 7), secret: 'x'.repeat(32), now: () => new Date(time),
     sendSms: async (_phone, message) => { messages.push(message); },

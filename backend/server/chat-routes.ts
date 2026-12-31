@@ -104,6 +104,17 @@ export function chatRoutes(context: Context): Record<string, Route> {
       return [200, { reports: await store.table('report').list() }];
     },
 
+    // Sin esto, un comercio no tiene cómo enterarse de quién le escribió.
+    'GET /api/conversations': async (request) => {
+      const { user } = await requireUser(request);
+      const all = [...await messages.list({ toId: user.id }), ...await messages.list({ fromId: user.id })]
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+      const others = [...new Set(all.map((m) => (m.fromId === user.id ? m.toId : m.fromId)))];
+      const conversations = [];
+      for (const id of others) if (!(await isBlocked(user.id, id))) conversations.push(await describe(id));
+      return [200, { conversations }];
+    },
+
     'POST /api/messages': async (request) => {
       const { user } = await requireUser(request);
       const secret = key();

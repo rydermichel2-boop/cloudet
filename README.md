@@ -4,7 +4,7 @@ Reglas de planes, destacados, cupones, pedidos, turnos, reseñas, cuentas, conta
 
 Probar (Node 22.6 o superior): `npm test`
 
-El servidor cubre lo que figura abajo; todavía no hay pantallas web ni móvil.
+El servidor cubre lo que figura abajo. Hay pantallas web (React y Vite); todavía no hay app móvil.
 
 ## Decisiones tomadas al programar
 - Pedidos y turnos suman el estado `cancelled`. Reprogramar no cambia el estado.
@@ -15,16 +15,20 @@ El servidor cubre lo que figura abajo; todavía no hay pantallas web ni móvil.
 - Los contactos guardados sin código de país (+54) todavía no se reconocen.
 
 ## Falta
-Pantallas web y móvil, Getnet, avisos push, mapa, chat en tiempo real (Socket.IO), proveedor de SMS,
+App móvil, panel web del dueño de la app, Getnet, avisos push, mapa, chat en tiempo real (Socket.IO), proveedor de SMS,
 tipos compartidos con Zod, Redis y despliegue en el VPS.
 
 ## Etapa 1: base, API y registro
 
-### Probar (Node 22.6 o más, sin instalar nada)
+### Probar (Node 22.6 o más)
 
 ```bash
+npm install
+npm run prisma:generate
 npm test
-AUTH_SECRET=$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))") SMS_MODE=console npm run dev
+export AUTH_SECRET=$(openssl rand -hex 32) MESSAGE_ENCRYPTION_KEY=$(openssl rand -hex 32)
+SMS_MODE=console npm run dev   # API en el puerto 3000
+npm run web                    # en otra terminal: http://localhost:5173
 ```
 
 Sin `DATABASE_URL` los datos se guardan en memoria. El código SMS se muestra en la consola.
@@ -36,7 +40,13 @@ npm install
 npm run prisma:generate
 export DATABASE_URL=postgresql://usuario:clave@localhost:5432/tousapp
 npm run db:migrate
+npm run dev   # con las mismas variables de arriba
+
+# Los tests contra PostgreSQL VACÍAN la base indicada: usá una aparte.
+TEST_DATABASE_URL=postgresql://usuario:clave@localhost:5432/tousapp_test npm run test:db
 ```
+
+Prisma usa el adaptador `pg` (`engineType = "client"`), sin motor de consultas binario.
 
 ### Rutas
 
@@ -75,11 +85,13 @@ La sesión va en `Authorization: Bearer <token>` y dura hasta cerrar sesión o c
 
 ### Pendiente o sin probar
 
-- `backend/server/prisma-store.ts` nunca se ejecutó. Las migraciones SQL sí se aplicaron en PostgreSQL 16, pero están escritas a mano: comparala con `prisma migrate diff`.
+- `prisma-store.ts` pasa los tests de la API en PostgreSQL 16. Las migraciones se aplicaron con `psql`; falta probar `npm run db:migrate` y `prisma migrate diff`.
 - La validación es propia; falta pasarla a Zod con tipos compartidos.
 - No hay proveedor de SMS: la API no arranca en producción.
 - Falta límite de SMS y de intentos por IP. El bloqueo de ingreso se guarda en memoria.
-- No se hizo la verificación de tipos del backend (falta `@types/node`).
+- Tipos: `npm run typecheck`.
+- `npm run web:build` genera `web/dist`. La API no sirve esos archivos: en el VPS hace falta un proxy inverso (Caddy o Nginx) que los sirva y mande `/api` al backend.
+- No hay pantalla para ver los ítems de un comercio por su enlace (falta la ruta en la API); desde favoritos se ven reseñas y mensajes.
 
 ### Catálogo
 
@@ -130,6 +142,7 @@ La sesión va en `Authorization: Bearer <token>` y dura hasta cerrar sesión o c
 | GET /api/admin/reports | dueño de la app |
 | POST /api/messages | to, y text o image (base64) con mime; JPG, PNG o WebP hasta 2 MB |
 | GET /api/messages?with=userId | últimos 100 |
+| GET /api/conversations | con quién hay mensajes |
 
 - Los mensajes se cifran en el servidor con AES-256-GCM (`MESSAGE_ENCRYPTION_KEY`). No es cifrado de extremo a extremo.
 - La agenda no se guarda. La sincronización permite saber qué números están registrados y todavía no tiene límite de frecuencia.

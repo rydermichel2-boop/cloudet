@@ -1,4 +1,5 @@
-// SIN PROBAR: requiere `npm install` y `npx prisma generate`.
+// Requiere `npm install` y `npm run prisma:generate`. Se prueba con `npm run test:db`.
+import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, Prisma } from '@prisma/client';
 import { searchable } from '../../shared/domain/catalog.ts';
 import { monthKey } from '../../shared/domain/plans.ts';
@@ -10,14 +11,17 @@ async function unique<T>(operation: Promise<T>): Promise<void> {
     await operation;
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-      throw new DuplicateError(String((error.meta?.target as string[] | undefined)?.[0] ?? ''));
+      // Con adaptador, las columnas repetidas vienen en el error del driver y pueden traer comillas.
+      const meta = error.meta as { target?: string[]; driverAdapterError?: { cause?: { constraint?: { fields?: string[] } } } } | undefined;
+      const field = meta?.driverAdapterError?.cause?.constraint?.fields?.[0] ?? meta?.target?.[0] ?? '';
+      throw new DuplicateError(field.replaceAll('"', ''));
     }
     throw error;
   }
 }
 
-export function prismaStore(): Store {
-  const db = new PrismaClient();
+export function prismaStore(connectionString = process.env.DATABASE_URL): Store & { close(): Promise<void> } {
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
   const searchText = (i: { name: string; description: string }) => searchable(`${i.name} ${i.description}`);
   const literal = (value: string) => value.replace(/[\\%_]/g, '\\$&');
   const fields = { id: true, businessId: true, kind: true, name: true, description: true, priceArs: true } as const;
@@ -46,6 +50,7 @@ export function prismaStore(): Store {
     };
   }
   return {
+    close: () => db.$disconnect(),
     table: table as Store['table'],
     async addAudit(adminId, action, businessId) { await db.auditLog.create({ data: { adminId, action, businessId } }); },
     listPaidBusinesses: () => db.business.findMany({ where: { plan: { not: 'free' } } }) as Promise<Business[]>,

@@ -1,5 +1,5 @@
 {
-  "name": "tousapp-reglas",
+  "name": "tousapp",
   "private": true,
   "type": "module",
   "engines": {
@@ -7,15 +7,31 @@
   },
   "scripts": {
     "dev": "node --experimental-strip-types --watch backend/server.ts",
-    "test": "node --experimental-strip-types --test tests/domain.test.ts backend/tests/auth.test.ts backend/tests/catalog.test.ts backend/tests/activity.test.ts backend/tests/social.test.ts backend/tests/extras.test.ts",
+    "test": "node --experimental-strip-types --test tests/domain.test.ts backend/tests/auth.test.ts backend/tests/catalog.test.ts backend/tests/activity.test.ts backend/tests/social.test.ts backend/tests/extras.test.ts backend/tests/database.test.ts",
     "prisma:generate": "prisma generate --schema backend/prisma/schema.prisma",
     "prisma:validate": "prisma validate --schema backend/prisma/schema.prisma",
-    "db:migrate": "prisma migrate deploy --schema backend/prisma/schema.prisma"
+    "db:migrate": "prisma migrate deploy --schema backend/prisma/schema.prisma",
+    "test:db": "node --experimental-strip-types --test --test-concurrency=1 backend/tests/*.test.ts",
+    "web": "vite web",
+    "web:build": "vite build web",
+    "typecheck": "tsc -p . && tsc -p web"
   },
   "dependencies": {
-    "@prisma/client": "^6"
+    "@fontsource/atkinson-hyperlegible": "^6.0.1",
+    "@fontsource/bricolage-grotesque": "^6.0.3",
+    "@prisma/adapter-pg": "^6.19.3",
+    "@prisma/client": "^6",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "prisma": "^6"
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "prisma": "^6",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
   }
 }
