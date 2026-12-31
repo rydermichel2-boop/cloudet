@@ -1,9 +1,11 @@
 import type { Challenge } from './sms-code.ts';
 import type { BusinessData } from '../../shared/domain/accounts.ts';
+import type { PlanId } from '../../shared/domain/plans.ts';
+import { searchable, type Item, type ItemData, type SearchResult } from '../../shared/domain/catalog.ts';
 
 export type Purpose = 'register' | 'reset';
 export interface User { id: string; phone: string; email: string; passwordHash: string }
-export type Business = BusinessData & { id: string; ownerId: string };
+export type Business = BusinessData & { id: string; ownerId: string; plan: PlanId; paidUntil: Date | null };
 export type StoredChallenge = Challenge & { sentAt: Date };
 
 export class DuplicateError extends Error {
@@ -22,6 +24,13 @@ export interface Store {
   deleteUserSessions(userId: string): Promise<void>;
   createBusiness(business: Business): Promise<void>;
   findBusinessByOwner(ownerId: string): Promise<Business | null>;
+  /** Cuenta y guarda en un solo paso; devuelve false si ya se llegó a `max`. */
+  createItem(item: Item, max: number): Promise<boolean>;
+  listItems(businessId: string): Promise<Item[]>;
+  findItem(businessId: string, id: string): Promise<Item | null>;
+  updateItem(item: Item): Promise<void>;
+  deleteItem(businessId: string, id: string): Promise<boolean>;
+  searchItems(query: string, city: string, limit: number): Promise<SearchResult[]>;
   getChallenge(phone: string, purpose: Purpose): Promise<StoredChallenge | null>;
   saveChallenge(phone: string, purpose: Purpose, challenge: StoredChallenge): Promise<void>;
   /** Solo guarda si nadie más la modificó; devuelve false en caso contrario. */
@@ -34,6 +43,8 @@ export function memoryStore(): Store {
   const sessions = new Map<string, string>();
   const businesses = new Map<string, Business>();
   const challenges = new Map<string, StoredChallenge>();
+  const items = new Map<string, Item>();
+  const ofBusiness = (businessId: string) => [...items.values()].filter((i) => i.businessId === businessId);
   return {
     async createUser(user) {
       for (const other of users.values()) {
@@ -57,6 +68,26 @@ export function memoryStore(): Store {
       businesses.set(business.id, { ...business });
     },
     async findBusinessByOwner(ownerId) { return [...businesses.values()].find((b) => b.ownerId === ownerId) ?? null; },
+    async createItem(item, max) {
+      if (ofBusiness(item.businessId).length >= max) return false;
+      items.set(item.id, { ...item });
+      return true;
+    },
+    async listItems(businessId) { return ofBusiness(businessId); },
+    async findItem(businessId, id) { return ofBusiness(businessId).find((i) => i.id === id) ?? null; },
+    async updateItem(item) { items.set(item.id, { ...item }); },
+    async deleteItem(businessId, id) { return items.get(id)?.businessId === businessId && items.delete(id); },
+    async searchItems(query, city, limit) {
+      const results: SearchResult[] = [];
+      for (const { businessId, ...item } of items.values()) {
+        const shop = businesses.get(businessId)!;
+        if (!searchable(`${item.name} ${item.description}`).includes(query)) continue;
+        if (city && searchable(shop.city) !== city) continue;
+        const { businessName, slug, address } = shop;
+        results.push({ ...item, business: { businessName, slug, address, city: shop.city } });
+      }
+      return results.slice(0, limit);
+    },
     async getChallenge(phone, purpose) { return challenges.get(`${purpose}:${phone}`) ?? null; },
     async saveChallenge(phone, purpose, challenge) { challenges.set(`${purpose}:${phone}`, challenge); },
     async updateChallenge(phone, purpose, previous, next) {

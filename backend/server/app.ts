@@ -2,6 +2,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { upgradeToBusiness } from '../../shared/domain/accounts.ts';
+import { searchable, type Item } from '../../shared/domain/catalog.ts';
+import { effectivePlan, PLANS } from '../../shared/domain/plans.ts';
 import { createChallenge, verifyCode } from './sms-code.ts';
 import { DuplicateError, type Purpose, type Store, type User } from './store.ts';
 import * as check from './validate.ts';
@@ -73,12 +75,26 @@ export function createApp({ store, secret, sendSms, now = () => new Date() }: De
     throw new HttpError(400, 'El código no es válido o venció.');
   }
 
+  async function requireBusiness(request: IncomingMessage) {
+    const { user } = await requireUser(request);
+    const business = await store.findBusinessByOwner(user.id);
+    if (!business) throw new HttpError(403, 'Necesitás una cuenta de comercio.');
+    return business;
+  }
+
+  async function requireItem(request: IncomingMessage, id: string) {
+    const business = await requireBusiness(request);
+    const item = await store.findItem(business.id, id);
+    if (!item) throw new HttpError(404, 'No encontramos ese producto o servicio.');
+    return item;
+  }
+
   const profile = async (user: User) => {
     const business = await store.findBusinessByOwner(user.id);
     return { id: user.id, phone: user.phone, email: user.email, type: business ? 'business' : 'person', business };
   };
 
-  const routes: Record<string, (request: IncomingMessage) => Promise<[number, unknown]>> = {
+  const routes: Record<string, (request: IncomingMessage, id: string) => Promise<[number, unknown]>> = {
     'GET /api/health': async () => [200, { ok: true }],
 
     'POST /api/auth/sms': async (request) => {
@@ -151,8 +167,47 @@ export function createApp({ store, secret, sendSms, now = () => new Date() }: De
       if (await store.findBusinessByOwner(user.id)) throw new HttpError(409, 'Tu cuenta ya es de comercio.');
       try { upgradeToBusiness({ type: 'person', phone: user.phone, email: user.email }, data); }
       catch (error) { throw new HttpError(400, (error as Error).message); }
-      await store.createBusiness({ id: randomUUID(), ownerId: user.id, ...data });
+      await store.createBusiness({ ...data, id: randomUUID(), ownerId: user.id, plan: 'free', paidUntil: null });
       return [201, await profile(user)];
+    },
+
+    'GET /api/me/items': async (request) => {
+      const business = await requireBusiness(request);
+      const plan = effectivePlan(business.plan, business.paidUntil, now());
+      const items = await store.listItems(business.id);
+      const max = PLANS[plan].maxProducts;
+      return [200, { items, plan, used: items.length, max: Number.isFinite(max) ? max : null }];
+    },
+
+    'POST /api/me/items': async (request) => {
+      const business = await requireBusiness(request);
+      const item: Item = { ...check.item(await readBody(request)), id: randomUUID(), businessId: business.id };
+      const plan = effectivePlan(business.plan, business.paidUntil, now());
+      if (!(await store.createItem(item, PLANS[plan].maxProducts))) {
+        throw new HttpError(403, `Llegaste al límite de ${PLANS[plan].maxProducts} productos y servicios de tu plan.`);
+      }
+      return [201, item];
+    },
+
+    'PUT /api/me/items/:id': async (request, id) => {
+      const current = await requireItem(request, id);
+      const item: Item = { ...check.item(await readBody(request)), id: current.id, businessId: current.businessId };
+      await store.updateItem(item);
+      return [200, item];
+    },
+
+    'DELETE /api/me/items/:id': async (request, id) => {
+      const business = await requireBusiness(request);
+      if (!(await store.deleteItem(business.id, id))) throw new HttpError(404, 'No encontramos ese producto o servicio.');
+      return [200, { ok: true }];
+    },
+
+    'GET /api/search': async (request) => {
+      await requireUser(request);
+      const params = new URL(request.url!, 'http://localhost').searchParams;
+      const query = searchable(params.get('q') ?? '');
+      if (query.length < 2 || query.length > 100) throw new HttpError(400, 'Escribí qué producto o servicio buscás.');
+      return [200, { results: await store.searchItems(query, searchable(params.get('city') ?? ''), 50) }];
     },
   };
 
@@ -164,8 +219,10 @@ export function createApp({ store, secret, sendSms, now = () => new Date() }: De
   return createServer(async (request: IncomingMessage, response: ServerResponse) => {
     let result: [number, unknown];
     try {
-      const route = routes[`${request.method} ${request.url?.split('?')[0]}`];
-      result = route ? await route(request) : [404, { error: 'No existe esa ruta.' }];
+      const path = request.url?.split('?')[0] ?? '';
+      const id = path.match(/^\/api\/me\/items\/([\w-]+)$/)?.[1];
+      const route = routes[`${request.method} ${id ? '/api/me/items/:id' : path}`];
+      result = route ? await route(request, id ?? '') : [404, { error: 'No existe esa ruta.' }];
     } catch (error) {
       if (error instanceof HttpError) result = [error.status, { error: error.message }];
       else if (error instanceof DuplicateError) result = [409, { error: duplicates[error.field] ?? 'Ese dato ya está en uso.' }];

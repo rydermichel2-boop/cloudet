@@ -4,7 +4,7 @@ Reglas de planes, destacados, cupones, pedidos, turnos, reseñas, cuentas, conta
 
 Probar (Node 22.6 o superior): `npm test`
 
-Por ahora solo las cuentas y el código SMS están conectados a la API (ver Etapa 1).
+Por ahora solo las cuentas, el código SMS y el catálogo están conectados a la API (ver Etapa 1).
 
 ## Decisiones tomadas al programar
 - Pedidos y turnos suman el estado `cancelled`. Reprogramar no cambia el estado.
@@ -15,7 +15,7 @@ Por ahora solo las cuentas y el código SMS están conectados a la API (ver Etap
 - Los contactos guardados sin código de país (+54) todavía no se reconocen.
 
 ## Falta
-Pantallas web y móvil, catálogo, pedidos y turnos en la API, chat con fotos, bloqueo y reportes,
+Pantallas web y móvil, pedidos y turnos en la API, chat con fotos, bloqueo y reportes,
 persistencia de cupones y destacados, Getnet, push, calendario, mapa y despliegue en el VPS.
 
 ## Etapa 1: base, API y registro
@@ -50,13 +50,24 @@ npm run db:migrate
 | POST /api/auth/logout | | Sí |
 | GET /api/me | | Sí |
 | POST /api/me/business | businessName, category, address, city, slug | Sí |
+| GET /api/me/items | | Comercio |
+| POST /api/me/items | kind (`product` o `service`), name, description, priceArs | Comercio |
+| PUT /api/me/items/:id | los mismos datos | Comercio |
+| DELETE /api/me/items/:id | | Comercio |
+| GET /api/search?q=&city= | | Sí |
 
 La sesión va en `Authorization: Bearer <token>` y dura hasta cerrar sesión o cambiar la contraseña.
 
 ### Pendiente o sin probar
 
-- `backend/server/prisma-store.ts` nunca se ejecutó. La migración SQL sí se aplicó en PostgreSQL 16, pero está escrita a mano: comparala con `prisma migrate diff`.
+- `backend/server/prisma-store.ts` nunca se ejecutó. Las migraciones SQL sí se aplicaron en PostgreSQL 16, pero están escritas a mano: comparala con `prisma migrate diff`.
 - La validación es propia; falta pasarla a Zod con tipos compartidos.
 - No hay proveedor de SMS: la API no arranca en producción.
 - Falta límite de SMS y de intentos por IP. El bloqueo de ingreso se guarda en memoria.
 - No se hizo la verificación de tipos del backend (falta `@types/node`).
+
+### Catálogo
+
+- Productos y servicios cuentan juntos para el límite de 30 del plan Gratis.
+- La búsqueda ignora mayúsculas y tildes, devuelve hasta 50 resultados y todavía no ordena por cercanía.
+- No hay fotos ni forma de cambiar de plan.

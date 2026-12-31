@@ -1,4 +1,5 @@
 // Validación mínima sin dependencias. Reemplazar por esquemas Zod al instalar paquetes.
+import type { ItemData } from '../../shared/domain/catalog.ts';
 import { normalizeEmail, normalizePhone, type BusinessData } from '../../shared/domain/accounts.ts';
 
 export class HttpError extends Error {
@@ -35,3 +36,13 @@ export const business = (body: Record<string, unknown>): BusinessData => ({
   businessName: text(body, 'businessName'), category: text(body, 'category'),
   address: text(body, 'address', 200), city: text(body, 'city'), slug: text(body, 'slug', 60),
 });
+
+export function item(body: Record<string, unknown>): ItemData {
+  const { kind, priceArs, description = '' } = body;
+  if (kind !== 'product' && kind !== 'service') throw new HttpError(400, 'Elegí si es un producto o un servicio.');
+  if (typeof priceArs !== 'number' || !Number.isInteger(priceArs) || priceArs < 1 || priceArs > 1_000_000_000) {
+    throw new HttpError(400, 'El precio debe ser un número entero de pesos.');
+  }
+  if (typeof description !== 'string' || description.length > 1000) throw new HttpError(400, 'Revisá el campo "description".');
+  return { kind, name: text(body, 'name'), description: description.trim(), priceArs };
+}

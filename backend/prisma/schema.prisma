@@ -25,8 +25,26 @@ model Business {
   category     String
   address      String
   city         String
-  slug         String   @unique
-  createdAt    DateTime @default(now())
+  slug         String    @unique
+  citySearch   String    @default("")
+  plan         String    @default("free")
+  paidUntil    DateTime?
+  createdAt    DateTime  @default(now())
+  items        Item[]
+}
+
+model Item {
+  id          String   @id
+  businessId  String
+  business    Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  kind        String
+  name        String
+  description String
+  priceArs    Int
+  searchText  String
+  createdAt   DateTime @default(now())
+
+  @@index([businessId])
 }
 
 model Session {
