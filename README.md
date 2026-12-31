@@ -1,10 +1,10 @@
-# tousapp: reglas de negocio
+# tousapp
 
 Reglas de planes, destacados, cupones, pedidos, turnos, reseñas, cuentas, contactos y código SMS.
 
 Probar (Node 22.6 o superior): `npm test`
 
-Estas funciones **no** están conectadas a rutas, base de datos ni pantallas.
+Por ahora solo las cuentas y el código SMS están conectados a la API (ver Etapa 1).
 
 ## Decisiones tomadas al programar
 - Pedidos y turnos suman el estado `cancelled`. Reprogramar no cambia el estado.
@@ -15,7 +15,7 @@ Estas funciones **no** están conectadas a rutas, base de datos ni pantallas.
 - Los contactos guardados sin código de país (+54) todavía no se reconocen.
 
 ## Falta
-Rutas, esquema Prisma y migraciones, pantallas web y móvil, chat con fotos, bloqueo y reportes,
+Pantallas web y móvil, catálogo, pedidos y turnos en la API, chat con fotos, bloqueo y reportes,
 persistencia de cupones y destacados, Getnet, push, calendario, mapa y despliegue en el VPS.
 
 ## Etapa 1: base, API y registro
