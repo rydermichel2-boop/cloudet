@@ -11,6 +11,7 @@ import { adminRoutes } from './admin-routes.ts';
 import { commerceRoutes } from './commerce-routes.ts';
 import { planRoutes } from './plan-routes.ts';
 import { featuredStatus } from '../../shared/domain/extras.ts';
+import { createLimiter } from './limits.ts';
 import { createChallenge, verifyCode } from './sms-code.ts';
 import { DuplicateError, type Purpose, type Store, type User } from './store.ts';
 import * as check from './validate.ts';
@@ -25,6 +26,8 @@ export interface Deps {
   adminPhones?: string[];
   /** 32 bytes para cifrar los mensajes. */
   messageKey?: Buffer;
+  /** true si hay un proxy inverso delante que agrega X-Forwarded-For. */
+  trustProxy?: boolean;
 }
 
 const RESEND_SECONDS = 60;
@@ -57,7 +60,11 @@ async function readBody(request: IncomingMessage, maxBytes = 10_000): Promise<Re
   throw new HttpError(400, 'El formato del pedido no es válido.');
 }
 
-export function createApp({ store, secret, sendSms, now = () => new Date(), adminPhones = [], messageKey }: Deps) {
+export function createApp({ store, secret, sendSms, now = () => new Date(), adminPhones = [], messageKey, trustProxy = false }: Deps) {
+  const limiter = createLimiter(now);
+  // Se toma la última entrada: es la que agrega el proxy propio; las anteriores las puede inventar el cliente.
+  const clientIp = (request: IncomingMessage) =>
+    (trustProxy && String(request.headers['x-forwarded-for'] ?? '').split(',').at(-1)!.trim()) || request.socket.remoteAddress || '';
   // Contador en memoria: alcanza para una sola instancia del backend.
   const failures = new Map<string, { count: number; until: number }>();
 
@@ -105,7 +112,7 @@ export function createApp({ store, secret, sendSms, now = () => new Date(), admi
     return { id: user.id, phone: user.phone, email: user.email, type: business ? 'business' : 'person', business, isAdmin: adminPhones.includes(user.phone) };
   };
 
-  const context = { store, now, readBody, requireUser, requireBusiness, adminPhones, messageKey };
+  const context = { store, limiter, now, readBody, requireUser, requireBusiness, adminPhones, messageKey };
 
   const routes: Record<string, Route> = {
     ...adminRoutes(context),
@@ -125,6 +132,12 @@ export function createApp({ store, secret, sendSms, now = () => new Date(), admi
       if (last && now().getTime() - last.sentAt.getTime() < RESEND_SECONDS * 1000) {
         throw new HttpError(429, 'Esperá un minuto antes de pedir otro código.');
       }
+      const ip = clientIp(request);
+      if (limiter.full('smsPerPhone', phone) || limiter.full('smsPerIp', ip)) {
+        throw new HttpError(429, 'Pediste demasiados códigos. Probá más tarde.');
+      }
+      limiter.add('smsPerPhone', phone);
+      limiter.add('smsPerIp', ip);
       const exists = Boolean(await store.findUserByPhone(phone));
       const { code, challenge } = createChallenge(secret, now());
       await store.saveChallenge(phone, purpose, { ...challenge, sentAt: now() });
@@ -147,13 +160,15 @@ export function createApp({ store, secret, sendSms, now = () => new Date(), admi
       const phone = check.phone(body);
       const password = check.password(body);
       const record = failures.get(phone);
-      if (record && record.count >= LOGIN_MAX_FAILURES && now().getTime() < record.until) {
+      const ip = clientIp(request);
+      if (limiter.full('loginFailuresPerIp', ip) || (record && record.count >= LOGIN_MAX_FAILURES && now().getTime() < record.until)) {
         throw new HttpError(429, 'Demasiados intentos. Probá más tarde.');
       }
       const user = await store.findUserByPhone(phone);
       if (!user || !(await passwordMatches(password, user.passwordHash))) {
         const count = record && now().getTime() < record.until ? record.count + 1 : 1;
         failures.set(phone, { count, until: now().getTime() + LOGIN_LOCK_MS });
+        limiter.add('loginFailuresPerIp', ip);
         throw new HttpError(401, 'Número o contraseña incorrectos.');
       }
       failures.delete(phone);

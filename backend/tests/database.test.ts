@@ -97,3 +97,24 @@ test('base: panel del dueño de la app', async (t) => {
   const [report] = (await app.call('GET', '/api/admin/reports', undefined, admin)).data.reports;
   assert.deepEqual([report.reason, report.reporter.businessName, report.reported.phone], ['Spam', 'Local', '+5491100000003']);
 });
+
+test('límites: códigos SMS, ingresos fallidos y agenda', async (t) => {
+  const app = await setup();
+  t.after(() => app.server.close());
+  const sms = (phone: string) => app.call('POST', '/api/auth/sms', { phone });
+  for (let i = 0; i < 5; i++) { assert.equal((await sms('+5491100000001')).status, 202); app.advance(61_000); }
+  assert.equal((await sms('+5491100000001')).status, 429);
+  for (let i = 2; i <= 6; i++) assert.equal((await sms(`+549110000000${i}`)).status, 202);
+  assert.equal((await sms('+5491100000007')).status, 429); // 10 desde la misma IP
+  app.advance(3_600_000);
+  assert.equal((await sms('+5491100000007')).status, 202);
+
+  const login = (i: number) => app.call('POST', '/api/auth/login', { phone: `+54911200000${String(i).padStart(2, '0')}`, password: 'clave-erronea' });
+  for (let i = 0; i < 30; i++) assert.equal((await login(i)).status, 401);
+  assert.equal((await login(30)).status, 429);
+
+  const token = (await app.register('+5491100000009', 'z@x.com')).data.token;
+  const sync = () => app.call('POST', '/api/contacts/sync', { phones: [] }, token);
+  for (let i = 0; i < 10; i++) assert.equal((await sync()).status, 200);
+  assert.equal((await sync()).status, 429);
+});

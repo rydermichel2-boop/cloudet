@@ -91,7 +91,7 @@ La sesión va en `Authorization: Bearer <token>` y dura hasta cerrar sesión o c
 - `prisma-store.ts` pasa los tests de la API en PostgreSQL 16. Las migraciones se aplicaron con `psql`; falta probar `npm run db:migrate` y `prisma migrate diff`.
 - La validación es propia; falta pasarla a Zod con tipos compartidos.
 - No hay proveedor de SMS: la API no arranca en producción.
-- Falta límite de SMS y de intentos por IP. El bloqueo de ingreso se guarda en memoria.
+- Límites en memoria: 5 códigos por hora por número y 10 por IP, 30 ingresos fallidos cada 15 minutos por IP y 10 sincronizaciones de agenda por hora. Detrás de un proxy inverso hay que definir `TRUST_PROXY=1`.
 - Tipos: `npm run typecheck`.
 - `npm run web:build` genera `web/dist`. La API no sirve esos archivos: en el VPS hace falta un proxy inverso (Caddy o Nginx) que los sirva y mande `/api` al backend.
 
@@ -147,5 +147,5 @@ La sesión va en `Authorization: Bearer <token>` y dura hasta cerrar sesión o c
 | GET /api/conversations | con quién hay mensajes |
 
 - Los mensajes se cifran en el servidor con AES-256-GCM (`MESSAGE_ENCRYPTION_KEY`). No es cifrado de extremo a extremo.
-- La agenda no se guarda. La sincronización permite saber qué números están registrados y todavía no tiene límite de frecuencia.
+- La agenda no se guarda. La sincronización permite saber qué números están registrados; se limita a 10 por hora.
 - El chat se consulta pidiendo los mensajes; no hay entrega en tiempo real.

@@ -15,7 +15,7 @@ const signatures: Record<string, (b: Buffer) => boolean> = {
 };
 
 export function chatRoutes(context: Context): Record<string, Route> {
-  const { store, now, readBody, requireUser, messageKey } = context;
+  const { store, limiter, now, readBody, requireUser, messageKey } = context;
   const contacts = store.table('contact');
   const blocks = store.table('block');
   const messages = store.table('message');
@@ -47,6 +47,9 @@ export function chatRoutes(context: Context): Record<string, Route> {
       if (!Array.isArray(phones) || phones.length > 2000 || phones.some((p) => typeof p !== 'string')) {
         throw new HttpError(400, 'Revisá la lista de números.');
       }
+      // Frena el uso de la sincronización para averiguar quién está registrado.
+      if (limiter.full('contactSyncPerUser', user.id)) throw new HttpError(429, 'Sincronizaste muchas veces. Probá más tarde.');
+      limiter.add('contactSyncPerUser', user.id);
       const found = [];
       for (const raw of phones as string[]) {
         try { found.push(await store.findUserByPhone(normalizePhone(raw))); } catch { /* sin código de país */ }
