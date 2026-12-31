@@ -7,7 +7,7 @@ export async function setup() {
   let time = Date.parse('2027-01-01T12:00:00Z');
   const store = memoryStore();
   const server = createApp({
-    store, secret: 'x'.repeat(32), now: () => new Date(time),
+    store, adminPhones: ['+5491100000003'], secret: 'x'.repeat(32), now: () => new Date(time),
     sendSms: async (_phone, message) => { messages.push(message); },
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));

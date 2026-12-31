@@ -29,6 +29,7 @@ model Business {
   citySearch   String    @default("")
   plan         String    @default("free")
   paidUntil    DateTime?
+  sellerLimit  Int?
   createdAt    DateTime  @default(now())
   items        Item[]
 }
@@ -107,4 +108,14 @@ model Staff {
   createdAt  DateTime @default(now())
 
   @@index([businessId])
+}
+
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  adminId    String
+  action     String
+  businessId String
+  before     Int?
+  after      Int?
+  createdAt  DateTime @default(now())
 }

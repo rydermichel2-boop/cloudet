@@ -8,7 +8,7 @@ import { searchable, type Item, type ItemData, type SearchResult } from '../../s
 
 export type Purpose = 'register' | 'reset';
 export interface User { id: string; phone: string; email: string; passwordHash: string }
-export type Business = BusinessData & { id: string; ownerId: string; plan: PlanId; paidUntil: Date | null };
+export type Business = BusinessData & { id: string; ownerId: string; plan: PlanId; paidUntil: Date | null; sellerLimit: number | null };
 export type StoredChallenge = Challenge & { sentAt: Date };
 
 export type Owner = { customerId: string } | { businessId: string };
@@ -56,7 +56,11 @@ export interface Store {
   /** Terminar o cancelar. Devuelve false si el turno cambió mientras tanto. */
   setBookingStatus(previous: ServiceBooking, status: ServiceBooking['status']): Promise<boolean>;
   setPlan(businessId: string, plan: PlanId, paidUntil: Date | null): Promise<void>;
-  addStaff(member: StaffMember): Promise<void>;
+  /** Devuelve false si el comercio ya tiene `max` empleados activos. */
+  addStaff(member: StaffMember, max: number): Promise<boolean>;
+  findBusinessBySlug(slug: string): Promise<Business | null>;
+  /** Cambia el tope y lo registra en la auditoría en un solo paso. */
+  setSellerLimit(businessId: string, limit: number, adminId: string): Promise<void>;
   listStaff(businessId: string): Promise<StaffMember[]>;
   /** 'busy': tiene turnos agendados desde `now`. */
   removeStaff(businessId: string, id: string, now: Date): Promise<'ok' | 'busy' | 'missing'>;
@@ -80,6 +84,7 @@ export function memoryStore(): Store {
     'customerId' in owner ? record.customerId === owner.customerId : record.businessId === owner.businessId;
   const booked = (businessId: string, month: string) => [...bookings.values()]
     .filter((b) => b.businessId === businessId && b.status !== 'cancelled' && monthKey(b.startsAt) === month).length;
+  const audit: object[] = [];
   const staff = new Map<string, StaffMember & { active: boolean }>();
   const sameTime = (booking: ServiceBooking, startsAt: Date) => [...bookings.values()].filter((b) =>
     b.id !== booking.id && b.businessId === booking.businessId && b.status !== 'cancelled' &&
@@ -167,7 +172,18 @@ export function memoryStore(): Store {
       const shop = businesses.get(businessId);
       if (shop) businesses.set(businessId, { ...shop, plan, paidUntil });
     },
-    async addStaff(member) { staff.set(member.id, { ...member, active: true }); },
+    async addStaff(member, max) {
+      if ([...staff.values()].filter((m) => m.businessId === member.businessId && m.active).length >= max) return false;
+      staff.set(member.id, { ...member, active: true });
+      return true;
+    },
+    async findBusinessBySlug(slug) { return [...businesses.values()].find((b) => b.slug === slug) ?? null; },
+    async setSellerLimit(businessId, limit, adminId) {
+      const shop = businesses.get(businessId);
+      if (!shop) return;
+      audit.push({ adminId, action: 'sellerLimit', businessId, before: shop.sellerLimit, after: limit });
+      businesses.set(businessId, { ...shop, sellerLimit: limit });
+    },
     async listStaff(businessId) {
       return [...staff.values()].filter((m) => m.businessId === businessId && m.active).map(({ active: _, ...m }) => m);
     },

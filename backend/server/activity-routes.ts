@@ -3,7 +3,7 @@ import type { IncomingMessage } from 'node:http';
 import { canModifyBooking, changeOrderStatus, completeBooking, type Actor, type OrderStatus } from '../../shared/domain/activity.ts';
 import { effectivePlan, PLANS } from '../../shared/domain/plans.ts';
 import type { Order, OrderLine, ServiceBooking } from '../../shared/domain/records.ts';
-import type { StaffMember } from '../../shared/domain/staff.ts';
+import { staffLimit, type StaffMember } from '../../shared/domain/staff.ts';
 import type { Business, Store, User } from './store.ts';
 import * as check from './validate.ts';
 import { HttpError } from './validate.ts';
@@ -185,7 +185,8 @@ export function activityRoutes({ store, now, readBody, requireUser, requireBusin
     'POST /api/me/staff': async (request) => {
       const shop = await premiumShop(request);
       const member: StaffMember = { id: randomUUID(), businessId: shop.id, name: check.text(await readBody(request), 'name', 80) };
-      await store.addStaff(member);
+      const max = staffLimit(shop.sellerLimit);
+      if (!(await store.addStaff(member, max))) throw new HttpError(403, `Llegaste al límite de ${max} vendedores.`);
       return [201, member];
     },
 

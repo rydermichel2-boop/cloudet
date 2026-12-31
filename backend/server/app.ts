@@ -15,6 +15,8 @@ export interface Deps {
   secret: string;
   sendSms: (phone: string, message: string) => Promise<void>;
   now?: () => Date;
+  /** Números (verificados por SMS) del dueño de la app. */
+  adminPhones?: string[];
 }
 
 const RESEND_SECONDS = 60;
@@ -47,7 +49,7 @@ async function readBody(request: IncomingMessage): Promise<Record<string, unknow
   throw new HttpError(400, 'El formato del pedido no es válido.');
 }
 
-export function createApp({ store, secret, sendSms, now = () => new Date() }: Deps) {
+export function createApp({ store, secret, sendSms, now = () => new Date(), adminPhones = [] }: Deps) {
   // Contador en memoria: alcanza para una sola instancia del backend.
   const failures = new Map<string, { count: number; until: number }>();
 
@@ -164,13 +166,27 @@ export function createApp({ store, secret, sendSms, now = () => new Date() }: De
 
     'GET /api/me': async (request) => [200, await profile((await requireUser(request)).user)],
 
+    'PATCH /api/admin/businesses/:id': async (request, slug) => {
+      const { user } = await requireUser(request);
+      if (!adminPhones.includes(user.phone)) throw new HttpError(403, 'No tenés permiso para hacer esto.');
+      const { sellerLimit } = await readBody(request);
+      const min = PLANS.premium.maxSellersPerBranch;
+      if (typeof sellerLimit !== 'number' || !Number.isInteger(sellerLimit) || sellerLimit < min || sellerLimit > 1000) {
+        throw new HttpError(400, `El tope debe ser un número entre ${min} y 1000.`);
+      }
+      const shop = await store.findBusinessBySlug(slug);
+      if (!shop) throw new HttpError(404, 'No encontramos ese comercio.');
+      await store.setSellerLimit(shop.id, sellerLimit, user.id);
+      return [200, { slug, sellerLimit }];
+    },
+
     'POST /api/me/business': async (request) => {
       const { user } = await requireUser(request);
       const data = check.business(await readBody(request));
       if (await store.findBusinessByOwner(user.id)) throw new HttpError(409, 'Tu cuenta ya es de comercio.');
       try { upgradeToBusiness({ type: 'person', phone: user.phone, email: user.email }, data); }
       catch (error) { throw new HttpError(400, (error as Error).message); }
-      await store.createBusiness({ ...data, id: randomUUID(), ownerId: user.id, plan: 'free', paidUntil: null });
+      await store.createBusiness({ ...data, id: randomUUID(), ownerId: user.id, plan: 'free', paidUntil: null, sellerLimit: null });
       return [201, await profile(user)];
     },
 
@@ -230,7 +246,7 @@ export function createApp({ store, secret, sendSms, now = () => new Date() }: De
     let result: [number, unknown];
     try {
       const path = request.url?.split('?')[0] ?? '';
-      const [, base, id, action = ''] = path.match(/^(\/api\/(?:me\/items|me\/staff|orders|bookings))\/([\w-]+)(\/status)?$/) ?? [];
+      const [, base, id, action = ''] = path.match(/^(\/api\/(?:me\/items|me\/staff|admin\/businesses|orders|bookings))\/([\w-]+)(\/status)?$/) ?? [];
       const route = routes[`${request.method} ${id ? `${base}/:id${action}` : path}`];
       result = route ? await route(request, id ?? '') : [404, { error: 'No existe esa ruta.' }];
     } catch (error) {

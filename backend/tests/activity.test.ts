@@ -99,3 +99,22 @@ test('turno: en Premium cada empleado atiende a la misma hora', async (t) => {
   const list = await app.call('GET', `/api/staff?itemId=${service}`, undefined, buyer);
   assert.equal(list.data.staff.length, 2);
 });
+
+test('vendedores: tope de 5 que solo el dueño de la app amplía', async (t) => {
+  // En las pruebas, `stranger` usa el número del dueño de la app.
+  const { app, owner, buyer, stranger: admin } = await world();
+  t.after(() => app.server.close());
+  const shopId = (await app.call('GET', '/api/me', undefined, owner)).data.business.id;
+  await app.store.setPlan(shopId, 'premium', new Date('2027-02-01T00:00:00Z'));
+  const add = () => app.call('POST', '/api/me/staff', { name: 'Vendedor' }, owner);
+  const first = await Promise.all(Array.from({ length: 6 }, add));
+  assert.deepEqual(first.map((r) => r.status).sort(), [201, 201, 201, 201, 201, 403]);
+  const patch = (token: string, sellerLimit: number) =>
+    app.call('PATCH', `/api/admin/businesses/${shop.slug}`, { sellerLimit }, token);
+  assert.equal((await patch(owner, 8)).status, 403);
+  assert.equal((await patch(buyer, 8)).status, 403);
+  assert.equal((await patch(admin, 4)).status, 400);
+  assert.equal((await patch(admin, 6)).status, 200);
+  assert.equal((await add()).status, 201);
+  assert.equal((await add()).status, 403);
+});

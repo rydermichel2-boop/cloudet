@@ -83,7 +83,19 @@ export function prismaStore(): Store {
       return (await db.booking.updateMany({ where, data: { status } })).count === 1;
     },
     async setPlan(id, plan, paidUntil) { await db.business.update({ where: { id }, data: { plan, paidUntil } }); },
-    async addStaff(member) { await db.staff.create({ data: member }); },
+    addStaff: (member, max) => db.$transaction(async (tx) => {
+      await lock(tx, member.businessId);
+      if ((await tx.staff.count({ where: { businessId: member.businessId, active: true } })) >= max) return false;
+      await tx.staff.create({ data: member });
+      return true;
+    }),
+    findBusinessBySlug: (slug) => db.business.findUnique({ where: { slug } }) as Promise<Business | null>,
+    setSellerLimit: (businessId, limit, adminId) => db.$transaction(async (tx) => {
+      await lock(tx, businessId);
+      const shop = await tx.business.findUniqueOrThrow({ where: { id: businessId } });
+      await tx.business.update({ where: { id: businessId }, data: { sellerLimit: limit } });
+      await tx.auditLog.create({ data: { adminId, action: 'sellerLimit', businessId, before: shop.sellerLimit, after: limit } });
+    }),
     listStaff: (businessId) => db.staff.findMany({ where: { businessId, active: true }, select: staffFields, orderBy: { createdAt: 'asc' } }),
     removeStaff: (businessId, id, now) => db.$transaction(async (tx) => {
       await lock(tx, businessId);
