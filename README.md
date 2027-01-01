@@ -20,7 +20,7 @@ El servidor cubre lo que figura abajo. Hay pantallas web (React y Vite); todaví
 
 ## Falta
 App móvil, Getnet, avisos push, chat en tiempo real (Socket.IO),
-tipos compartidos con Zod, Redis y despliegue en el VPS.
+tipos compartidos con Zod y Redis. Para instalarla en un VPS: [DESPLIEGUE.md](DESPLIEGUE.md).
 
 ## Etapa 1: base, API y registro
 
@@ -55,6 +55,8 @@ TEST_DATABASE_URL=postgresql://usuario:clave@localhost:5432/tousapp_test npm run
 Prisma usa el adaptador `pg` (`engineType = "client"`), sin motor de consultas binario.
 
 ### Probar en el VPS con Docker
+
+El paso a paso para Contabo, con los guiones que preparan el servidor, está en [DESPLIEGUE.md](DESPLIEGUE.md).
 
 Es un entorno de prueba: por defecto el SMS es simulado (los códigos se ven en los registros) y la web solo escucha en el propio servidor. No la abras a internet así.
 

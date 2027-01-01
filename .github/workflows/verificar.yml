@@ -1,0 +1,72 @@
+# Comprueba en cada cambio que la app pasa las pruebas y que el despliegue con Docker arranca.
+name: Verificar
+on:
+  push:
+    branches: [main, claude/postgres-y-web]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_USER: tousapp, POSTGRES_PASSWORD: tousapp, POSTGRES_DB: tousapp }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U tousapp" --health-interval 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://tousapp:tousapp@localhost:5432/tousapp
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run prisma:generate
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run db:migrate
+      - name: Las migraciones coinciden con el esquema
+        # El índice parcial de turnos no se puede declarar en el esquema: es la única diferencia aceptada.
+        run: |
+          diff=$(npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel backend/prisma/schema.prisma --script)
+          echo "$diff"
+          ! echo "$diff" | grep -v -e '^--' -e '^$' -e 'Booking_slot_key' | grep -q .
+      - run: npm run test:db
+        env:
+          TEST_DATABASE_URL: postgresql://tousapp:tousapp@localhost:5432/tousapp
+
+  docker:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Crear un .env descartable
+        run: |
+          printf 'POSTGRES_PASSWORD=%s\nAUTH_SECRET=%s\nMESSAGE_ENCRYPTION_KEY=%s\nSMS_MODE=console\n' \
+            "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env
+      - name: Construir y levantar en modo de prueba
+        run: sh deploy/deploy.sh
+      - name: Recorrer la app
+        run: node deploy/smoke-test.mjs
+      - name: Copia de la base
+        run: docker compose exec -T backup sh /backup.sh
+      - name: Modo producción con HTTPS (Twilio de mentira, no se manda nada)
+        env:
+          COMPOSE_FILE: compose.yaml:compose.prod.yaml
+          SITE_ADDRESS: localhost
+          SMS_MODE: twilio
+          TWILIO_ACCOUNT_SID: ACdeprueba
+          TWILIO_AUTH_TOKEN: deprueba
+          TWILIO_FROM: "+15005550006"
+        run: |
+          sh deploy/deploy.sh
+          curl -fsSk --retry 10 --retry-delay 3 --retry-all-errors https://localhost/api/health
+      - name: Registros si algo falló
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --tail 100
