@@ -70,3 +70,31 @@ jobs:
         run: |
           docker compose ps -a
           docker compose logs --tail 100
+
+  servidor-nuevo:
+    # Los mismos pasos de DESPLIEGUE.md, en una máquina Ubuntu a la que primero se le saca Docker.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Sacar el Docker que trae la máquina
+        run: |
+          sudo apt-get remove -y $(dpkg -l | awk '/^ii +(docker|moby|containerd)/ { print $2 }')
+          sudo rm -f /etc/apt/sources.list.d/docker*
+          ! command -v docker
+      - name: Preparar el servidor
+        run: sudo sh deploy/setup-vps.sh '+54 9 11 2345-6789'
+      - name: Correrlo otra vez no cambia las claves
+        run: |
+          sudo cp .env /tmp/env.antes
+          sudo sh deploy/setup-vps.sh
+          sudo cmp .env /tmp/env.antes
+      - name: Levantar con el firewall prendido
+        run: sudo CI=1 sh deploy/deploy.sh
+      - name: Recorrer la app
+        run: sudo "$(command -v node)" deploy/smoke-test.mjs
+      - name: Estado
+        if: always()
+        run: |
+          sudo ufw status verbose
+          sudo docker compose ps -a || true
+          sudo docker compose logs --tail 100 || true
