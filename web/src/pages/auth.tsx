@@ -45,6 +45,7 @@ export function Auth({ onDone }: { onDone: () => void }) {
           </Form>
         )}
         <nav className="links">
+          {mode !== 'login' && sentTo && <button className="link" onClick={() => setSentTo('')}>No me llegó el código</button>}
           {mode !== 'login' && <button className="link" onClick={() => change('login')}>Ya tengo cuenta</button>}
           {mode !== 'register' && <button className="link" onClick={() => change('register')}>Crear una cuenta</button>}
           {mode !== 'reset' && <button className="link" onClick={() => change('reset')}>Olvidé mi contraseña</button>}

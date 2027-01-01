@@ -1,5 +1,5 @@
 # Para publicar con dominio y HTTPS. Se suma a compose.yaml (ver README).
-# La API queda en modo producción: hasta que haya proveedor de SMS no arranca, a propósito.
+# La API queda en modo producción: solo arranca con SMS reales (SMS_MODE=twilio en .env).
 services:
   api:
     environment:

@@ -23,6 +23,8 @@ export interface Deps {
   secret: string;
   sendSms: (phone: string, message: string) => Promise<void>;
   now?: () => Date;
+  /** Prefijos a los que se mandan códigos (+54). Vacío: a cualquiera. */
+  smsCountries?: string[];
   /** Números (verificados por SMS) del dueño de la app. */
   adminPhones?: string[];
   /** 32 bytes para cifrar los mensajes. */
@@ -61,7 +63,7 @@ async function readBody(request: IncomingMessage, maxBytes = 10_000): Promise<Re
   throw new HttpError(400, 'El formato del pedido no es válido.');
 }
 
-export function createApp({ store, secret, sendSms, now = () => new Date(), adminPhones = [], messageKey, trustProxy = false }: Deps) {
+export function createApp({ store, secret, sendSms, now = () => new Date(), adminPhones = [], messageKey, trustProxy = false, smsCountries = [] }: Deps) {
   const limiter = createLimiter(now);
   // Se toma la última entrada: es la que agrega el proxy propio; las anteriores las puede inventar el cliente.
   const clientIp = (request: IncomingMessage) =>
@@ -129,6 +131,9 @@ export function createApp({ store, secret, sendSms, now = () => new Date(), admi
       const body = await readBody(request);
       const phone = check.phone(body);
       const purpose = body.purpose === 'reset' ? 'reset' : 'register';
+      if (smsCountries.length && !smsCountries.some((prefix) => phone.startsWith(prefix))) {
+        throw new HttpError(400, 'Por ahora no enviamos códigos a números de ese país.');
+      }
       const last = await store.getChallenge(phone, purpose);
       if (last && now().getTime() - last.sentAt.getTime() < RESEND_SECONDS * 1000) {
         throw new HttpError(429, 'Esperá un minuto antes de pedir otro código.');
@@ -143,7 +148,10 @@ export function createApp({ store, secret, sendSms, now = () => new Date(), admi
       const { code, challenge } = createChallenge(secret, now());
       await store.saveChallenge(phone, purpose, { ...challenge, sentAt: now() });
       // Misma respuesta exista o no la cuenta, para no revelar quién está registrado.
-      if (purpose === 'register' ? !exists : exists) await sendSms(phone, `Tu código de tousapp es ${code}`);
+      // No se espera el envío: así ni la demora ni una falla revelan si el número tiene cuenta.
+      if (purpose === 'register' ? !exists : exists) {
+        void sendSms(phone, `Tu código de tousapp es ${code}`).catch((error) => console.error((error as Error).message));
+      }
       return [202, { ok: true }];
     },
 

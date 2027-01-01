@@ -1,4 +1,5 @@
-# Entorno de PRUEBA: el SMS es simulado y la web queda accesible solo desde el propio servidor.
+# Entorno de PRUEBA: la web queda accesible solo desde el propio servidor y, salvo que
+# configures Twilio en .env, el SMS es simulado.
 services:
   db:
     image: postgres:16-alpine
@@ -28,7 +29,14 @@ services:
       AUTH_SECRET: ${AUTH_SECRET:?Definí AUTH_SECRET en .env}
       MESSAGE_ENCRYPTION_KEY: ${MESSAGE_ENCRYPTION_KEY:?Definí MESSAGE_ENCRYPTION_KEY en .env}
       ADMIN_PHONES: ${ADMIN_PHONES:-}
-      SMS_MODE: console
+      SMS_MODE: ${SMS_MODE:-console}
+      SMS_COUNTRY_CODES: ${SMS_COUNTRY_CODES:-}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_API_KEY_SID: ${TWILIO_API_KEY_SID:-}
+      TWILIO_API_KEY_SECRET: ${TWILIO_API_KEY_SECRET:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_FROM: ${TWILIO_FROM:-}
+      TWILIO_MESSAGING_SERVICE_SID: ${TWILIO_MESSAGING_SERVICE_SID:-}
       TRUST_PROXY: "1"
     depends_on:
       migrate: { condition: service_completed_successfully }

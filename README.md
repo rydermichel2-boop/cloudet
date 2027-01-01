@@ -15,7 +15,7 @@ El servidor cubre lo que figura abajo. Hay pantallas web (React y Vite); todaví
 - Los contactos guardados sin código de país (+54) todavía no se reconocen.
 
 ## Falta
-App móvil, Getnet, avisos push, chat en tiempo real (Socket.IO), proveedor de SMS,
+App móvil, Getnet, avisos push, chat en tiempo real (Socket.IO),
 tipos compartidos con Zod, Redis y despliegue en el VPS.
 
 ## Etapa 1: base, API y registro
@@ -52,7 +52,7 @@ Prisma usa el adaptador `pg` (`engineType = "client"`), sin motor de consultas b
 
 ### Probar en el VPS con Docker
 
-Es un entorno de prueba: el SMS es simulado (los códigos se ven en los registros) y la web solo escucha en el propio servidor. No la abras a internet así.
+Es un entorno de prueba: por defecto el SMS es simulado (los códigos se ven en los registros) y la web solo escucha en el propio servidor. No la abras a internet así.
 
 ```bash
 cp .env.example .env   # completá POSTGRES_PASSWORD, AUTH_SECRET, MESSAGE_ENCRYPTION_KEY y ADMIN_PHONES
@@ -82,7 +82,7 @@ Dos cosas que esto no cubre:
 
 ### Publicar con dominio y HTTPS
 
-Con SMS simulado la API no arranca en este modo: se usa recién cuando haya proveedor.
+Antes hay que configurar los SMS reales (abajo): con SMS simulado la API no arranca en este modo.
 
 1. En tu proveedor de DNS, apuntá el dominio a la IP del VPS (registro A).
 2. Abrí los puertos 80 y 443 del servidor.
@@ -90,6 +90,32 @@ Con SMS simulado la API no arranca en este modo: se usa recién cuando haya prov
 4. `docker compose up -d --build`
 
 Caddy pide y renueva el certificado solo.
+
+### SMS reales con Twilio
+
+1. Creá la cuenta y pasala a paga. La de prueba solo manda [textos armados por Twilio](https://www.twilio.com/docs/usage/trials), no el código de tousapp.
+2. Comprá un número que pueda mandar SMS a Argentina, o armá un Messaging Service. Quien recibe [no ve tu número](https://www.twilio.com/en-us/guidelines/ar/sms): llega desde un número corto al azar. Uno propio lleva de 6 a 15 semanas de trámite.
+3. Contra el fraude por SMS (gente que pide códigos para generarte gasto): en la consola, en los permisos geográficos de mensajería dejá solo Argentina; evaluá activar [SMS Pumping Protection](https://www.twilio.com/docs/messaging/features/sms-pumping-protection-programmable-messaging) (fuera de EE. UU. y Canadá puede tener costo) y dejá apagada la recarga automática, para que el gasto quede acotado al saldo. Si el saldo se termina, nadie puede registrarse ni recuperar su contraseña.
+4. En `.env` del servidor (las claves no van en el repositorio ni en un chat):
+
+   ```
+   SMS_MODE=twilio
+   TWILIO_ACCOUNT_SID=AC...
+   TWILIO_API_KEY_SID=SK...
+   TWILIO_API_KEY_SECRET=...
+   TWILIO_FROM=+1...
+   ```
+
+5. Mandate un mensaje de prueba y después reiniciá:
+
+   ```bash
+   docker compose run --rm --no-deps --build api node --experimental-strip-types backend/sms-test.ts +54911XXXXXXXX
+   docker compose up -d --build
+   ```
+
+Sin Docker, con las mismas variables: `npm run sms:test -- +54911XXXXXXXX`.
+
+Por defecto solo se mandan códigos a números +54 (`SMS_COUNTRY_CODES=+54,+598` para sumar países). El [precio de lista](https://www.twilio.com/en-us/sms/pricing/ar) en enero de 2027 es de USD 0,1034 por mensaje, más posibles cargos del operador, y el número desde USD 1,15 por mes.
 
 ### Rutas
 
@@ -134,7 +160,8 @@ La sesión va en `Authorization: Bearer <token>` y dura hasta cerrar sesión o c
 - El mapa se probó con imágenes de prueba: falta verlo con los mapas reales de OpenStreetMap.
 - `prisma-store.ts` pasa los tests de la API en PostgreSQL 16. Las migraciones se aplicaron con `psql`; falta probar `npm run db:migrate` y `prisma migrate diff`.
 - La validación es propia; falta pasarla a Zod con tipos compartidos.
-- No hay proveedor de SMS: la API no arranca en producción.
+- El envío por Twilio se probó con un Twilio simulado: falta probarlo con una cuenta real.
+- `+54 11...` y `+54 9 11...` se toman como números distintos: conviene unificarlos antes de tener usuarios.
 - Límites en memoria: 5 códigos por hora por número y 10 por IP, 30 ingresos fallidos cada 15 minutos por IP y 10 sincronizaciones de agenda por hora. Detrás de un proxy inverso hay que definir `TRUST_PROXY=1`.
 - Tipos: `npm run typecheck`.
 - `npm run web:build` genera `web/dist`. La API no sirve esos archivos: en el VPS hace falta un proxy inverso (Caddy o Nginx) que los sirva y mande `/api` al backend.

@@ -1,5 +1,5 @@
 import type { AddressInfo } from 'node:net';
-import { createApp } from '../server/app.ts';
+import { createApp, type Deps } from '../server/app.ts';
 import { after } from 'node:test';
 import { memoryStore, type Store } from '../server/store.ts';
 
@@ -19,13 +19,14 @@ async function createStore(): Promise<Store> {
   return store;
 }
 
-export async function setup() {
+export async function setup(options: Partial<Deps> = {}) {
   const messages: string[] = [];
   let time = Date.parse('2027-01-01T12:00:00Z');
   const store = await createStore();
   const server = createApp({
     store, adminPhones: ['+5491100000003'], messageKey: Buffer.alloc(32, 7), secret: 'x'.repeat(32), now: () => new Date(time),
     sendSms: async (_phone, message) => { messages.push(message); },
+    ...options,
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
