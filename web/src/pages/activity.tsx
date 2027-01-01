@@ -41,8 +41,10 @@ export function Activity({ mine }: { mine: boolean }) {
             <div className="actions">
               {b.status === 'scheduled' && <>
                 {!mine && <button className="primary" disabled={busy} onClick={() => act(`/bookings/${b.id}/status`, 'done', bookings.reload)}>Marcar terminado</button>}
-                <button onClick={() => setMoving(moving === b.id ? '' : b.id)}>Cambiar horario</button>
-                <button className="danger" disabled={busy} onClick={() => cancel(`/bookings/${b.id}/status`, bookings.reload)}>Cancelar turno</button>
+                {new Date(b.startsAt) > new Date() && <>
+                  <button onClick={() => setMoving(moving === b.id ? '' : b.id)}>Cambiar horario</button>
+                  <button className="danger" disabled={busy} onClick={() => cancel(`/bookings/${b.id}/status`, bookings.reload)}>Cancelar turno</button>
+                </>}
               </>}
               {b.status !== 'cancelled' && <button onClick={() => run(() => api.download(`/bookings/${b.id}/calendar.ics`, 'turno.ics'))}>Agregar al calendario</button>}
             </div>

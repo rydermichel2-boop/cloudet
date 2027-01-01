@@ -5,11 +5,17 @@ export type Account = PersonAccount | BusinessAccount;
 
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
-/** Exige formato internacional (+54...). */
+/**
+ * Exige formato internacional (+54...). Los números argentinos quedan siempre como +549 y 10 dígitos,
+ * para que `+54 11...` y `+54 9 11...` sean la misma cuenta.
+ */
 export function normalizePhone(phone: string): string {
   const clean = phone.replace(/[\s()\-.]/g, '');
   if (!/^\+[1-9]\d{7,14}$/.test(clean)) throw new Error('Ingresá el número con código de país, por ejemplo +54.');
-  return clean;
+  if (!clean.startsWith('+54')) return clean;
+  const national = clean.slice(3).replace(/^9/, '').replace(/^0/, '');
+  if (!/^[1-8]\d{9}$/.test(national)) throw new Error('Revisá el número: después del +54 9 van 10 dígitos (área sin 0 y número sin 15).');
+  return `+549${national}`;
 }
 
 /** La base de datos además necesita índices únicos en teléfono, mail y slug. */

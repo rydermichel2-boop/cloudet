@@ -13,6 +13,10 @@ El servidor cubre lo que figura abajo. Hay pantallas web (React y Vite); todaví
 - El mes de reservas se calcula con hora de Argentina.
 - La baja a Gratis devuelve qué sobra, pero no borra nada.
 - Los contactos guardados sin código de país (+54) todavía no se reconocen.
+- `+54 11...`, `+54 9 11...` y `+54 011...` son el mismo número. Los argentinos se guardan como `+549` y 10 dígitos.
+- Un cliente puede tener hasta 5 turnos por venir en cada comercio, para que una sola persona no llene la agenda.
+- Un turno cuyo horario ya pasó no se puede mover ni cancelar, así no se recupera cupo del mes.
+- En la búsqueda, un mismo comercio ocupa como mucho 10 resultados.
 
 ## Falta
 App móvil, Getnet, avisos push, chat en tiempo real (Socket.IO),
@@ -121,7 +125,7 @@ Por defecto solo se mandan códigos a números +54 (`SMS_COUNTRY_CODES=+54,+598`
 
 | Método y ruta | Datos | Sesión |
 |---|---|---|
-| GET /api/health | | No |
+| GET /api/health | falla si la base no responde | No |
 | POST /api/auth/sms | phone, purpose (`register` o `reset`) | No |
 | POST /api/auth/register | phone, email, password, code | No |
 | POST /api/auth/login | phone, password | No |
@@ -161,8 +165,7 @@ La sesión va en `Authorization: Bearer <token>` y dura hasta cerrar sesión o c
 - `prisma-store.ts` pasa los tests de la API en PostgreSQL 16. Las migraciones se aplicaron con `psql`; falta probar `npm run db:migrate` y `prisma migrate diff`.
 - La validación es propia; falta pasarla a Zod con tipos compartidos.
 - El envío por Twilio se probó con un Twilio simulado: falta probarlo con una cuenta real.
-- `+54 11...` y `+54 9 11...` se toman como números distintos: conviene unificarlos antes de tener usuarios.
-- Límites en memoria: 5 códigos por hora por número y 10 por IP, 30 ingresos fallidos cada 15 minutos por IP y 10 sincronizaciones de agenda por hora. Detrás de un proxy inverso hay que definir `TRUST_PROXY=1`.
+- Límites en memoria (se reinician con la API): 5 códigos por hora por número y 10 por IP; 5 ingresos fallidos cada 15 minutos por número y 30 por IP; por cuenta, 300 pedidos y 60 mensajes por minuto, 100 fotos por día y 10 sincronizaciones de agenda por hora. Detrás de un proxy inverso hay que definir `TRUST_PROXY=1`.
 - Tipos: `npm run typecheck`.
 - `npm run web:build` genera `web/dist`. La API no sirve esos archivos: en el VPS hace falta un proxy inverso (Caddy o Nginx) que los sirva y mande `/api` al backend.
 
@@ -225,7 +228,8 @@ La sesión va en `Authorization: Bearer <token>` y dura hasta cerrar sesión o c
 | POST /api/reports | userId, reason |
 | GET /api/admin/reports · /api/admin/businesses · /api/admin/featured | dueño de la app |
 | POST /api/messages | to, y text o image (base64) con mime; JPG, PNG o WebP hasta 2 MB |
-| GET /api/messages?with=userId | últimos 100 |
+| GET /api/messages?with=userId | últimos 100; las fotos vienen sin el contenido |
+| GET /api/messages/:id/image | la foto, solo para quien la mandó o la recibió |
 | GET /api/conversations | con quién hay mensajes |
 
 - Los mensajes se cifran en el servidor con AES-256-GCM (`MESSAGE_ENCRYPTION_KEY`). No es cifrado de extremo a extremo.

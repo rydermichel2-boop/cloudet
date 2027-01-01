@@ -75,16 +75,14 @@ export function planRoutes(context: Context): Record<string, Route> {
     'POST /api/me/branches': async (request) => {
       const shop = await requireBusiness(request);
       const max = PLANS[effectivePlan(shop.plan, shop.paidUntil, now())].maxBranches;
-      // La principal cuenta dentro del máximo.
-      if (1 + (await branches.list({ businessId: shop.id })).length >= max) {
-        throw new HttpError(403, max === 1 ? 'Las sucursales son del plan Premium.' : `Llegaste al límite de ${max} sucursales.`);
-      }
+      if (max === 1) throw new HttpError(403, 'Las sucursales son del plan Premium.');
       const body = await readBody(request);
       const branch: Branch = {
         id: randomUUID(), businessId: shop.id, name: check.text(body, 'name'),
         address: check.text(body, 'address', 200), city: check.text(body, 'city'),
       };
-      await branches.insert(branch);
+      // La principal cuenta dentro del máximo.
+      if (!(await store.addBranch(branch, max - 1))) throw new HttpError(403, `Llegaste al límite de ${max} sucursales.`);
       return [201, branch];
     },
 

@@ -42,7 +42,7 @@ test('base: búsqueda literal y baja a Gratis', async (t) => {
   await app.store.setPlan(business.id, 'starter', new Date('2027-02-01T00:00:00Z'));
   for (let i = 0; i < 35; i++) await app.call('POST', '/api/me/items', { kind: 'product', name: `Café ${i}`, priceArs: 100 }, owner);
   const search = async (q: string) => (await app.call('GET', `/api/search?q=${encodeURIComponent(q)}&city=caba`, undefined, owner)).data.results.length;
-  assert.equal(await search('CAFE'), 35);
+  assert.equal(await search('CAFE'), 10); // un comercio ocupa como mucho 10 resultados
   assert.equal(await search('%%'), 0);
   assert.equal((await app.call('POST', '/api/me/plan/downgrade', { plan: 'free' }, owner)).status, 200);
   await runMaintenance(app.store, new Date('2027-01-03T12:00:00Z'));

@@ -40,6 +40,12 @@ const readImage = (file: File) => new Promise<string>((done, fail) => {
   reader.readAsDataURL(file);
 });
 
+/** Cada foto se descarga una sola vez, aunque la conversación se actualice. */
+function Photo({ id }: { id: string }) {
+  const { data, error } = useLoad<{ mime: string; image: string }>(`/messages/${id}/image`);
+  return data ? <img src={`data:${data.mime};base64,${data.image}`} alt="Foto enviada" /> : <p>{error || 'Cargando foto…'}</p>;
+}
+
 function Thread({ me, other }: { me: Me; other: string }) {
   const thread = useLoad(`/messages?with=${other}`);
   const { run, status } = useAction();
@@ -56,7 +62,7 @@ function Thread({ me, other }: { me: Me; other: string }) {
           {data.messages.length === 0 && <Empty>Escribí el primer mensaje.</Empty>}
           {data.messages.map((m: any) => (
             <div key={m.id} className={m.from === me.id ? 'bubble mine' : 'bubble'}>
-              {m.kind === 'text' ? <p>{m.text}</p> : <img src={`data:${m.mime};base64,${m.image}`} alt="Foto enviada" />}
+              {m.kind === 'text' ? <p>{m.text}</p> : <Photo id={m.id} />}
               <small>{when(m.createdAt)}</small>
             </div>
           ))}

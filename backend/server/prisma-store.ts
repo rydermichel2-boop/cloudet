@@ -4,7 +4,7 @@ import { PrismaClient, Prisma } from '@prisma/client';
 import { searchable } from '../../shared/domain/catalog.ts';
 import { monthKey } from '../../shared/domain/plans.ts';
 import { assignStaff } from '../../shared/domain/staff.ts';
-import { DuplicateError, type Business, type Store, type Table } from './store.ts';
+import { DuplicateError, SEARCH_PER_BUSINESS, type Business, type Store, type Table } from './store.ts';
 
 async function unique<T>(operation: Promise<T>): Promise<void> {
   try {
@@ -81,8 +81,12 @@ export function prismaStore(connectionString = process.env.DATABASE_URL): Store 
     findOrder: (id) => db.order.findUnique({ where: { id } }) as any,
     listOrders: (where) => db.order.findMany({ where, orderBy: { createdAt: 'asc' } }) as any,
     async setOrderStatus(id, from, to) { return (await db.order.updateMany({ where: { id, status: from }, data: { status: to } })).count === 1; },
-    createBooking: (booking, { max, team, requested }) => db.$transaction(async (tx) => {
+    createBooking: (booking, { max, team, requested, perCustomer }) => db.$transaction(async (tx) => {
       await lock(tx, booking.businessId);
+      if (perCustomer) {
+        const where = { businessId: booking.businessId, customerId: booking.customerId, status: 'scheduled', startsAt: { gt: perCustomer.after } };
+        if ((await tx.booking.count({ where })) >= perCustomer.max) return 'limit' as const;
+      }
       const slot = assignStaff(team, await sameTime(tx, booking, booking.startsAt), requested);
       if (!slot) return 'taken' as const;
       const month = monthKey(booking.startsAt);
@@ -144,14 +148,47 @@ export function prismaStore(connectionString = process.env.DATABASE_URL): Store 
     async listFavorites(userId) { return (await db.favorite.findMany({ where: { userId } })).map((f) => f.businessId); },
     async updateItem(item) { await db.item.update({ where: { id: item.id }, data: { ...item, searchText: searchText(item) } }); },
     async deleteItem(businessId, id) { return (await db.item.deleteMany({ where: { businessId, id } })).count === 1; },
-    async searchItems(query, city, limit) {
-      const found = await db.item.findMany({
-        where: { searchText: { contains: literal(query) }, ...(city ? { business: { citySearch: city } } : {}) },
-        select: { ...fields, business: { select: { businessName: true, slug: true, address: true, city: true, latitude: true, longitude: true } } },
-        orderBy: { createdAt: 'desc' }, take: limit,
-      });
-      return found.map(({ businessId: _, ...result }) => result) as any;
+    async searchItems(query, city, limit, only) {
+      const inCity = city ? Prisma.sql`AND b."citySearch" = ${city}` : Prisma.empty;
+      const chosen = only ? Prisma.sql`AND (i."id" = ANY(${only.itemIds}::text[]) OR i."businessId" = ANY(${only.businessIds}::text[]))` : Prisma.empty;
+      const rows = await db.$queryRaw<any[]>`
+        SELECT * FROM (
+          SELECT i."id", i."kind", i."name", i."description", i."priceArs", i."createdAt",
+            b."businessName", b."slug", b."address", b."city", b."latitude", b."longitude",
+            row_number() OVER (PARTITION BY i."businessId" ORDER BY i."createdAt" DESC) AS "position"
+          FROM "Item" i JOIN "Business" b ON b."id" = i."businessId"
+          WHERE i."searchText" LIKE ${`%${literal(query)}%`} ${inCity} ${chosen}
+        ) found
+        WHERE "position" <= ${SEARCH_PER_BUSINESS}
+        ORDER BY "createdAt" DESC LIMIT ${limit}`;
+      return rows.map(({ id, kind, name, description, priceArs, businessName, slug, address, city, latitude, longitude }) =>
+        ({ id, kind, name, description, priceArs, business: { businessName, slug, address, city, latitude, longitude } }));
     },
+    async conversationPartners(userId) {
+      const pairs = await db.message.groupBy({
+        by: ['fromId', 'toId'], where: { OR: [{ fromId: userId }, { toId: userId }] }, _max: { createdAt: true },
+      });
+      pairs.sort((a, b) => b._max.createdAt!.getTime() - a._max.createdAt!.getTime());
+      return [...new Set(pairs.map((p) => (p.fromId === userId ? p.toId : p.fromId)))];
+    },
+    async listThread(a, b, limit) {
+      const latest = await db.message.findMany({
+        where: { OR: [{ fromId: a, toId: b }, { fromId: b, toId: a }] }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: limit,
+        select: { id: true, fromId: true, toId: true, kind: true, mime: true, createdAt: true },
+      });
+      const texts = await db.message.findMany({
+        where: { id: { in: latest.filter((m) => m.kind === 'text').map((m) => m.id) } }, select: { id: true, payload: true },
+      });
+      const payloads = new Map(texts.map((m) => [m.id, m.payload]));
+      return latest.reverse().map((m) => ({ ...m, payload: payloads.get(m.id) ?? '' })) as any;
+    },
+    async hasMessage(fromId, toId) { return Boolean(await db.message.findFirst({ where: { fromId, toId }, select: { id: true } })); },
+    addBranch: (branch, max) => db.$transaction(async (tx) => {
+      await lock(tx, branch.businessId);
+      if ((await tx.branch.count({ where: { businessId: branch.businessId } })) >= max) return false;
+      await tx.branch.create({ data: branch });
+      return true;
+    }),
     getChallenge: (phone, purpose) => db.smsChallenge.findUnique({ where: { phone_purpose: { phone, purpose } } }),
     async saveChallenge(phone, purpose, c) {
       await db.smsChallenge.upsert({ where: { phone_purpose: { phone, purpose } }, create: { phone, purpose, ...c }, update: c });

@@ -4,6 +4,8 @@ export type BookingStatus = 'scheduled' | 'done' | 'cancelled';
 export type Actor = 'business' | 'customer';
 
 export const BOOKING_NOTICE_HOURS = 3;
+/** Turnos por venir que un cliente puede tener a la vez en un comercio, para que nadie acapare la agenda. */
+export const MAX_OPEN_BOOKINGS = 5;
 
 export function changeOrderStatus(from: OrderStatus, to: OrderStatus, actor: Actor): OrderStatus {
   const allowed =
@@ -15,7 +17,8 @@ export function changeOrderStatus(from: OrderStatus, to: OrderStatus, actor: Act
 
 /** Cambiar el horario o cancelar un turno. */
 export function canModifyBooking(status: BookingStatus, actor: Actor, startsAt: Date, now: Date): boolean {
-  if (status !== 'scheduled') return false;
+  // Un turno cuyo horario ya pasó no se mueve ni se cancela: solo se puede marcar como terminado.
+  if (status !== 'scheduled' || startsAt <= now) return false;
   if (actor === 'business') return true;
   return startsAt.getTime() - now.getTime() >= BOOKING_NOTICE_HOURS * 3_600_000;
 }

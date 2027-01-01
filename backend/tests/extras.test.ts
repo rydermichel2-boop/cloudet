@@ -55,6 +55,7 @@ test('chat: permisos, cifrado, fotos, contactos y bloqueo', async (t) => {
   const send = (from: string, to: string, extra: object) => app.call('POST', '/api/messages', { to, ...extra }, from);
   assert.equal((await send(owner.token, buyer.id, { text: 'hola' })).status, 403);
   assert.equal((await send(buyer.token, owner.id, { text: 'hola' })).status, 201);
+  app.advance(1000);
   assert.equal((await send(owner.token, buyer.id, { text: 'buenas' })).status, 201);
   const stored = await app.store.table('message').list();
   assert.equal(Buffer.from(stored[0].payload, 'base64').includes(Buffer.from('hola')), false);
@@ -103,7 +104,9 @@ test('baja a Gratis: respaldo 24 h, después se recorta y se avisa', async (t) =
   await premium();
   for (let i = 0; i < 35; i++) await add('product');
   const service = await add('service');
-  const book = (startsAt: string) => app.call('POST', '/api/bookings', { itemId: service, startsAt }, buyer.token);
+  const others = await app.customers(7);
+  let made = 0;
+  const book = (startsAt: string) => app.call('POST', '/api/bookings', { itemId: service, startsAt }, others[made++ % 7].token);
   for (let i = 10; i < 27; i++) await book(`2027-02-${i}T10:00:00Z`);
   for (let i = 10; i < 27; i++) await book(`2027-01-${i}T10:00:00Z`);
   assert.equal((await app.call('POST', '/api/me/plan/downgrade', { plan: 'free' }, owner.token)).status, 200);
@@ -119,7 +122,10 @@ test('baja a Gratis: respaldo 24 h, después se recorta y se avisa', async (t) =
   const bookings = (await app.call('GET', '/api/me/bookings', undefined, owner.token)).data.bookings;
   const scheduled = (month: string) => bookings.filter((b: any) => b.status === 'scheduled' && b.startsAt.startsWith(month)).length;
   assert.deepEqual([scheduled('2027-01'), scheduled('2027-02')], [17, 15]);
-  assert.equal((await app.call('GET', '/api/notifications', undefined, buyer.token)).data.notifications.length, 2);
+  // Se recortan 2 turnos al azar: se cuentan los avisos de todos los clientes.
+  let notices = 0;
+  for (const { token } of others) notices += (await app.call('GET', '/api/notifications', undefined, token)).data.notifications.length;
+  assert.equal(notices, 2);
 });
 
 test('plan vencido pasa a Gratis después de la gracia', async (t) => {

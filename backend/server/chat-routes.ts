@@ -105,23 +105,23 @@ export function chatRoutes(context: Context): Record<string, Route> {
     // Sin esto, un comercio no tiene cómo enterarse de quién le escribió.
     'GET /api/conversations': async (request) => {
       const { user } = await requireUser(request);
-      const all = [...await messages.list({ toId: user.id }), ...await messages.list({ fromId: user.id })]
-        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-      const others = [...new Set(all.map((m) => (m.fromId === user.id ? m.toId : m.fromId)))];
       const conversations = [];
-      for (const id of others) if (!(await isBlocked(user.id, id))) conversations.push(await describe(id));
+      for (const id of await store.conversationPartners(user.id)) {
+        if (!(await isBlocked(user.id, id))) conversations.push(await describe(id));
+      }
       return [200, { conversations }];
     },
 
     'POST /api/messages': async (request) => {
       const { user } = await requireUser(request);
       const secret = key();
+      if (!limiter.take('messagesPerUser', user.id)) throw new HttpError(429, 'Mandaste muchos mensajes seguidos. Esperá un minuto.');
       const body = await readBody(request, 3_000_000);
       const to = await person(check.text(body, 'to'));
       const allowed = to.id !== user.id && !(await isBlocked(user.id, to.id)) && (
         Boolean(await store.findBusinessByOwner(to.id)) ||
         Boolean(await contacts.get(`${user.id}:${to.id}`)) ||
-        (await messages.list({ fromId: to.id, toId: user.id })).length > 0
+        (await store.hasMessage(to.id, user.id))
       );
       if (!allowed) throw new HttpError(403, 'No podés enviarle mensajes a esta persona.');
 
@@ -132,7 +132,10 @@ export function chatRoutes(context: Context): Record<string, Route> {
         kind = 'image';
         mime = String(body.mime);
         data = Buffer.from(String(body.image), 'base64');
-        if (!signatures[mime]?.(data) || data.length > MAX_IMAGE) throw new HttpError(400, 'La foto debe ser JPG, PNG o WebP de hasta 2 MB.');
+        if (!Object.hasOwn(signatures, mime) || !signatures[mime](data) || data.length > MAX_IMAGE) {
+          throw new HttpError(400, 'La foto debe ser JPG, PNG o WebP de hasta 2 MB.');
+        }
+        if (!limiter.take('photosPerUser', user.id)) throw new HttpError(429, 'Llegaste al máximo de fotos por día.');
       } else {
         data = Buffer.from(check.text(body, 'text', 2000));
       }
@@ -145,18 +148,21 @@ export function chatRoutes(context: Context): Record<string, Route> {
       const { user } = await requireUser(request);
       const other = query(request).get('with') ?? '';
       const secret = key();
-      // Solo se consultan las conversaciones de quien tiene la sesión.
-      const thread = [...await messages.list({ fromId: user.id, toId: other }), ...await messages.list({ fromId: other, toId: user.id })]
-        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime()).slice(-100);
+      // Solo se consultan las conversaciones de quien tiene la sesión. Las fotos se piden de a una.
+      const thread = await store.listThread(user.id, other, 100);
       return [200, {
-        messages: thread.map((m) => {
-          const data = decrypt(secret, m.payload, context_(m));
-          return {
-            id: m.id, from: m.fromId, createdAt: m.createdAt, kind: m.kind,
-            ...(m.kind === 'text' ? { text: data.toString() } : { mime: m.mime, image: data.toString('base64') }),
-          };
-        }),
+        messages: thread.map((m) => ({
+          id: m.id, from: m.fromId, createdAt: m.createdAt, kind: m.kind,
+          ...(m.kind === 'text' ? { text: decrypt(secret, m.payload, context_(m)).toString() } : { mime: m.mime }),
+        })),
       }];
+    },
+
+    'GET /api/messages/:id/image': async (request, id) => {
+      const { user } = await requireUser(request);
+      const m = await messages.get(id);
+      if (m?.kind !== 'image' || (m.fromId !== user.id && m.toId !== user.id)) throw new HttpError(404, 'No encontramos esa foto.');
+      return [200, { mime: m.mime, image: decrypt(key(), m.payload, context_(m)).toString('base64') }];
     },
   };
 }

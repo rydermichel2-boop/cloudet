@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { canAddBranch, canAddProduct, canBook, effectivePlan, freeDowngradeExcess, productsToCsv } from '../shared/domain/plans.ts';
 import { applyCoupon, quoteFeatured } from '../shared/domain/pricing.ts';
 import { canModifyBooking, canReview, changeOrderStatus } from '../shared/domain/activity.ts';
-import { assertUnique, matchContacts, upgradeToBusiness } from '../shared/domain/accounts.ts';
+import { assertUnique, matchContacts, normalizePhone, upgradeToBusiness } from '../shared/domain/accounts.ts';
 import { createChallenge, verifyCode } from '../backend/server/sms-code.ts';
 
 const at = (iso: string) => new Date(iso);
@@ -88,4 +88,15 @@ test('código SMS', () => {
   assert.equal(verifyCode(current, code, 'secreto-de-prueba', now).ok, false);
   assert.equal(verifyCode(challenge, code, 'secreto-de-prueba', now).ok, true);
   assert.equal(verifyCode(challenge, code, 'secreto-de-prueba', at('2027-01-01T00:10:01Z')).ok, false);
+});
+
+test('teléfonos argentinos: una sola forma para el mismo número', () => {
+  for (const written of ['+54 9 11 2345-6789', '+54 11 2345 6789', '+54 (011) 2345.6789', '+54 9 011 2345 6789']) {
+    assert.equal(normalizePhone(written), '+5491123456789', written);
+  }
+  assert.equal(normalizePhone('+54 9 2944 12 3456'), '+5492944123456');
+  assert.equal(normalizePhone('+598 94 123 456'), '+59894123456');
+  for (const wrong of ['+54 9 11 15 2345 6789', '+54 9 11 2345 678', '1123456789']) {
+    assert.throws(() => normalizePhone(wrong), wrong);
+  }
 });

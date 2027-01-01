@@ -3,7 +3,7 @@ import type { BusinessData } from '../../shared/domain/accounts.ts';
 import { monthKey, type PlanId } from '../../shared/domain/plans.ts';
 import type { OrderStatus } from '../../shared/domain/activity.ts';
 import type { Order, Review, ServiceBooking } from '../../shared/domain/records.ts';
-import type { Tables } from '../../shared/domain/extras.ts';
+import type { Branch, Message, Tables } from '../../shared/domain/extras.ts';
 import { assignStaff, type StaffMember } from '../../shared/domain/staff.ts';
 import type { MaybeLocation } from '../../shared/domain/geo.ts';
 import { searchable, type Item, type ItemData, type SearchResult } from '../../shared/domain/catalog.ts';
@@ -16,8 +16,12 @@ export type StoredChallenge = Challenge & { sentAt: Date };
 export type Owner = { customerId: string } | { businessId: string };
 
 /** `team`: empleados que pueden atender (vacío si el plan no es Premium). */
-export interface SlotRules { max: number; team: StaffMember[]; requested: string | null }
-export type BookingResult = ServiceBooking | 'taken' | 'full';
+export interface SlotRules {
+  max: number; team: StaffMember[]; requested: string | null;
+  /** Solo al reservar: tope de turnos por venir del mismo cliente. */
+  perCustomer?: { max: number; after: Date };
+}
+export type BookingResult = ServiceBooking | 'taken' | 'full' | 'limit';
 
 /** Tablas simples, identificadas por `id`. */
 export interface Table<T extends { id: string }> {
@@ -28,6 +32,10 @@ export interface Table<T extends { id: string }> {
   update(id: string, patch: Partial<T>): Promise<void>;
   remove(id: string): Promise<boolean>;
 }
+
+/** Resultados que puede ocupar un mismo comercio en una búsqueda. */
+export const SEARCH_PER_BUSINESS = 10;
+export interface SearchOnly { itemIds: string[]; businessIds: string[] }
 
 export class DuplicateError extends Error {
   field: string;
@@ -56,7 +64,15 @@ export interface Store {
   findItem(businessId: string, id: string): Promise<Item | null>;
   updateItem(item: Item): Promise<void>;
   deleteItem(businessId: string, id: string): Promise<boolean>;
-  searchItems(query: string, city: string, limit: number): Promise<SearchResult[]>;
+  /** Los más nuevos primero, hasta SEARCH_PER_BUSINESS por comercio. `only` limita a esos ítems o comercios. */
+  searchItems(query: string, city: string, limit: number, only?: SearchOnly): Promise<SearchResult[]>;
+  /** Con quién hay mensajes, el más reciente primero. */
+  conversationPartners(userId: string): Promise<string[]>;
+  /** Últimos `limit` mensajes entre dos personas, en orden. Las fotos vienen sin contenido. */
+  listThread(a: string, b: string, limit: number): Promise<Message[]>;
+  hasMessage(fromId: string, toId: string): Promise<boolean>;
+  /** Devuelve false si el comercio ya tiene `max` sucursales. */
+  addBranch(branch: Branch, max: number): Promise<boolean>;
   findBusinessById(id: string): Promise<Business | null>;
   findItemById(id: string): Promise<Item | null>;
   createOrder(order: Order): Promise<void>;
@@ -163,16 +179,39 @@ export function memoryStore(): Store {
     async findItem(businessId, id) { return ofBusiness(businessId).find((i) => i.id === id) ?? null; },
     async updateItem(item) { items.set(item.id, { ...item }); },
     async deleteItem(businessId, id) { return items.get(id)?.businessId === businessId && items.delete(id); },
-    async searchItems(query, city, limit) {
+    async searchItems(query, city, limit, only) {
       const results: SearchResult[] = [];
-      for (const { businessId, ...item } of items.values()) {
+      const perBusiness = new Map<string, number>();
+      for (const { businessId, ...item } of [...items.values()].reverse()) {
         const shop = businesses.get(businessId)!;
+        if (only && !only.itemIds.includes(item.id) && !only.businessIds.includes(businessId)) continue;
+        const used = perBusiness.get(businessId) ?? 0;
+        if (used >= SEARCH_PER_BUSINESS) continue;
         if (!searchable(`${item.name} ${item.description}`).includes(query)) continue;
         if (city && searchable(shop.city) !== city) continue;
         const { businessName, slug, address, latitude = null, longitude = null } = shop;
         results.push({ ...item, business: { businessName, slug, address, city: shop.city, latitude, longitude } });
+        perBusiness.set(businessId, used + 1);
       }
       return results.slice(0, limit);
+    },
+    async conversationPartners(userId) {
+      const mine = [...(tables.get('message')?.values() ?? [])].filter((m) => m.fromId === userId || m.toId === userId);
+      mine.sort((a, b) => b.createdAt - a.createdAt);
+      return [...new Set<string>(mine.map((m) => (m.fromId === userId ? m.toId : m.fromId)))];
+    },
+    async listThread(a, b, limit) {
+      return [...(tables.get('message')?.values() ?? [])]
+        .filter((m) => (m.fromId === a && m.toId === b) || (m.fromId === b && m.toId === a))
+        .sort((x, y) => x.createdAt - y.createdAt).slice(-limit)
+        .map((m) => (m.kind === 'text' ? m : { ...m, payload: '' }));
+    },
+    async hasMessage(fromId, toId) { return [...(tables.get('message')?.values() ?? [])].some((m) => m.fromId === fromId && m.toId === toId); },
+    async addBranch(branch, max) {
+      const rows = tables.get('branch') ?? tables.set('branch', new Map()).get('branch')!;
+      if ([...rows.values()].filter((b) => b.businessId === branch.businessId).length >= max) return false;
+      rows.set(branch.id, { ...branch });
+      return true;
     },
     async findBusinessById(id) { return businesses.get(id) ?? null; },
     async findItemById(id) { return items.get(id) ?? null; },
@@ -185,7 +224,9 @@ export function memoryStore(): Store {
       orders.set(id, { ...order, status: to });
       return true;
     },
-    async createBooking(booking, { max, team, requested }) {
+    async createBooking(booking, { max, team, requested, perCustomer }) {
+      if (perCustomer && [...bookings.values()].filter((b) => b.businessId === booking.businessId &&
+        b.customerId === booking.customerId && b.status === 'scheduled' && b.startsAt > perCustomer.after).length >= perCustomer.max) return 'limit';
       const slot = assignStaff(team, sameTime(booking, booking.startsAt), requested);
       if (!slot) return 'taken';
       if (booked(booking.businessId, monthKey(booking.startsAt)) >= max) return 'full';

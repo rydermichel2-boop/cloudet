@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
-import { canModifyBooking, changeOrderStatus, completeBooking, type Actor, type OrderStatus } from '../../shared/domain/activity.ts';
+import { canModifyBooking, changeOrderStatus, completeBooking, MAX_OPEN_BOOKINGS, type Actor, type OrderStatus } from '../../shared/domain/activity.ts';
 import { effectivePlan, PLANS } from '../../shared/domain/plans.ts';
 import type { Order, OrderLine, ServiceBooking } from '../../shared/domain/records.ts';
 import { staffLimit, type StaffMember } from '../../shared/domain/staff.ts';
@@ -133,9 +133,10 @@ export function activityRoutes({ store, now, readBody, requireUser, requireBusin
         code: body.couponCode, businessId: shop.id, userId: user.id, now: now(), kind: 'booking',
         lines: [{ itemId: item.id, totalArs: item.priceArs }],
       });
-      const result = await store.createBooking({ ...booking, priceArs: item.priceArs - coupon.discountArs }, rules)
+      const result = await store.createBooking({ ...booking, priceArs: item.priceArs - coupon.discountArs }, { ...rules, perCustomer: { max: MAX_OPEN_BOOKINGS, after: now() } })
         .catch(async (error) => { await coupon.release(); throw error; });
-      if (result === 'taken' || result === 'full') await coupon.release();
+      if (typeof result === 'string') await coupon.release();
+      if (result === 'limit') throw new HttpError(409, `Ya tenés ${MAX_OPEN_BOOKINGS} turnos por venir en este comercio.`);
       if (result === 'taken') throw taken();
       if (result === 'full') throw full();
       return [201, await forCustomer(result)];
@@ -164,7 +165,7 @@ export function activityRoutes({ store, now, readBody, requireUser, requireBusin
       const result = await store.moveBooking(booking!, startsAt, await slotRules(shop, body.staffId, booking!.staffId));
       if (result === 'taken') throw taken();
       if (result === 'full') throw full();
-      if (result === 'stale') throw new HttpError(409, STALE);
+      if (result === 'stale' || result === 'limit') throw new HttpError(409, STALE);
       return [200, result];
     },
 

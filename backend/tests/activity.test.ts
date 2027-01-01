@@ -52,8 +52,9 @@ test('turno: regla de las 3 horas', async (t) => {
 test('turno: 15 por mes en Gratis', async (t) => {
   const { app, owner, buyer, service } = await world();
   t.after(() => app.server.close());
-  const book = (startsAt: string) => app.call('POST', '/api/bookings', { itemId: service, startsAt }, buyer);
-  const results = await Promise.all(Array.from({ length: 16 }, (_, i) => book(`2027-01-10T10:${String(i).padStart(2, '0')}:00Z`)));
+  const book = (startsAt: string, token = buyer) => app.call('POST', '/api/bookings', { itemId: service, startsAt }, token);
+  const others = await app.customers(4);
+  const results = await Promise.all(Array.from({ length: 16 }, (_, i) => book(`2027-01-10T10:${String(i).padStart(2, '0')}:00Z`, others[i % 4].token)));
   assert.equal(results.filter((r) => r.status === 201).length, 15);
   // 1 de febrero 02:00 UTC todavía es enero en Argentina.
   assert.equal((await book('2027-02-01T02:00:00Z')).status, 409);

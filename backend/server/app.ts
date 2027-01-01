@@ -34,8 +34,8 @@ export interface Deps {
 }
 
 const RESEND_SECONDS = 60;
-const LOGIN_MAX_FAILURES = 5;
-const LOGIN_LOCK_MS = 15 * 60_000;
+// Se verifica contra esto cuando el número no tiene cuenta, para tardar lo mismo.
+const NO_ACCOUNT_HASH = `${'0'.repeat(32)}:${'0'.repeat(128)}`;
 const derive = promisify(scrypt) as (password: string, salt: Buffer, length: number) => Promise<Buffer>;
 
 async function hashPassword(value: string) {
@@ -68,8 +68,6 @@ export function createApp({ store, secret, sendSms, now = () => new Date(), admi
   // Se toma la última entrada: es la que agrega el proxy propio; las anteriores las puede inventar el cliente.
   const clientIp = (request: IncomingMessage) =>
     (trustProxy && String(request.headers['x-forwarded-for'] ?? '').split(',').at(-1)!.trim()) || request.socket.remoteAddress || '';
-  // Contador en memoria: alcanza para una sola instancia del backend.
-  const failures = new Map<string, { count: number; until: number }>();
 
   async function session(userId: string) {
     const token = randomBytes(32).toString('base64url');
@@ -83,6 +81,7 @@ export function createApp({ store, secret, sendSms, now = () => new Date(), admi
     const userId = token ? await store.findSession(hash) : null;
     const user = userId ? await store.findUserById(userId) : null;
     if (!user) throw new HttpError(401, 'Iniciá sesión para continuar.');
+    if (!limiter.take('requestsPerUser', user.id)) throw new HttpError(429, 'Demasiados pedidos seguidos. Esperá un minuto.');
     return { user, hash };
   }
 
@@ -125,7 +124,11 @@ export function createApp({ store, secret, sendSms, now = () => new Date(), admi
     ...socialRoutes({ store, now, readBody, requireUser }),
     ...activityRoutes({ store, now, readBody, requireUser, requireBusiness }),
 
-    'GET /api/health': async () => [200, { ok: true }],
+    // Consulta la base: si no responde, el chequeo de salud falla.
+    'GET /api/health': async () => {
+      await store.findSession('health');
+      return [200, { ok: true }];
+    },
 
     'POST /api/auth/sms': async (request) => {
       const body = await readBody(request);
@@ -168,19 +171,16 @@ export function createApp({ store, secret, sendSms, now = () => new Date(), admi
       const body = await readBody(request);
       const phone = check.phone(body);
       const password = check.password(body);
-      const record = failures.get(phone);
       const ip = clientIp(request);
-      if (limiter.full('loginFailuresPerIp', ip) || (record && record.count >= LOGIN_MAX_FAILURES && now().getTime() < record.until)) {
-        throw new HttpError(429, 'Demasiados intentos. Probá más tarde.');
-      }
+      const tooMany = () => new HttpError(429, 'Demasiados intentos. Probá más tarde.');
+      // El intento se cuenta antes de verificar la contraseña: probar muchas a la vez no esquiva el límite.
+      if (limiter.full('loginFailuresPerIp', ip) || !limiter.take('loginFailuresPerPhone', phone)) throw tooMany();
+      limiter.add('loginFailuresPerIp', ip);
       const user = await store.findUserByPhone(phone);
-      if (!user || !(await passwordMatches(password, user.passwordHash))) {
-        const count = record && now().getTime() < record.until ? record.count + 1 : 1;
-        failures.set(phone, { count, until: now().getTime() + LOGIN_LOCK_MS });
-        limiter.add('loginFailuresPerIp', ip);
-        throw new HttpError(401, 'Número o contraseña incorrectos.');
-      }
-      failures.delete(phone);
+      const matches = await passwordMatches(password, user?.passwordHash ?? NO_ACCOUNT_HASH);
+      if (!user || !matches) throw new HttpError(401, 'Número o contraseña incorrectos.');
+      limiter.clear('loginFailuresPerPhone', phone);
+      limiter.refund('loginFailuresPerIp', ip);
       return [200, { token: await session(user.id), user: await profile(user) }];
     },
 
@@ -193,7 +193,7 @@ export function createApp({ store, secret, sendSms, now = () => new Date(), admi
       if (!user) throw new HttpError(400, 'El código no es válido o venció.');
       await store.setPassword(user.id, await hashPassword(password));
       await store.deleteUserSessions(user.id);
-      failures.delete(phone);
+      limiter.clear('loginFailuresPerPhone', phone);
       return [200, { token: await session(user.id) }];
     },
 
@@ -273,14 +273,16 @@ export function createApp({ store, secret, sendSms, now = () => new Date(), admi
       const query = searchable(params.get('q') ?? '');
       if (query.length < 2 || query.length > 100) throw new HttpError(400, 'Escribí qué producto o servicio buscás.');
       const here = check.queryLocation(params);
-      const found = await store.searchItems(query, searchable(params.get('city') ?? ''), 500);
-      const items = new Set<string>();
+      const city = searchable(params.get('city') ?? '');
+      const paid = (await store.table('featured').list({ status: 'active' })).filter((f) => featuredStatus(f, now()) === 'active');
+      const only = { itemIds: paid.flatMap((f) => f.itemId ?? []), businessIds: paid.filter((f) => !f.itemId).map((f) => f.businessId) };
+      const items = new Set(only.itemIds);
       const slugs = new Set<string>();
-      for (const entry of await store.table('featured').list({ status: 'active' })) {
-        if (featuredStatus(entry, now()) !== 'active') continue;
-        if (entry.itemId) items.add(entry.itemId);
-        else slugs.add((await store.findBusinessById(entry.businessId))?.slug ?? '');
-      }
+      for (const id of only.businessIds) slugs.add((await store.findBusinessById(id))?.slug ?? '');
+      // Los destacados se buscan aparte: publicaciones más nuevas no pueden dejarlos afuera.
+      const featured = paid.length ? await store.searchItems(query, city, 500, only) : [];
+      const newest = await store.searchItems(query, city, 500);
+      const found = [...new Map([...featured, ...newest].map((r) => [r.id, r])).values()];
       const results = await withPlaces(store, found.map((r) => ({ ...r, featured: items.has(r.id) || slugs.has(r.business.slug) })), here, now());
       // Destacados primero; después, lo más cercano. Sin ubicación marcada, al final.
       results.sort((x, y) => Number(y.featured) - Number(x.featured) || (x.distanceKm ?? Number.MAX_VALUE) - (y.distanceKm ?? Number.MAX_VALUE));
@@ -298,7 +300,7 @@ export function createApp({ store, secret, sendSms, now = () => new Date(), admi
     try {
       const path = request.url?.split('?')[0] ?? '';
       const [, base, id, action = ''] = path.match(
-        /^(\/api\/(?:me\/(?:items|staff|coupons|featured|branches)|admin\/(?:businesses|featured|plans)|orders|bookings|favorites|businesses|contacts(?!\/sync$)|blocks))\/([\w-]+)(\/status|\/reviews?|\/calendar\.ics)?$/,
+        /^(\/api\/(?:me\/(?:items|staff|coupons|featured|branches)|admin\/(?:businesses|featured|plans)|orders|bookings|favorites|businesses|contacts(?!\/sync$)|blocks|messages))\/([\w-]+)(\/status|\/reviews?|\/calendar\.ics|\/image)?$/,
       ) ?? [];
       const route = routes[`${request.method} ${id ? `${base}/:id${action}` : path}`];
       result = route ? await route(request, id ?? '') : [404, { error: 'No existe esa ruta.' }];

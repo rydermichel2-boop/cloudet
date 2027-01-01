@@ -1,3 +1,4 @@
+import { normalizePhone } from '../shared/domain/accounts.ts';
 import { createApp } from './server/app.ts';
 import { runMaintenance } from './server/maintenance.ts';
 import { smsFromEnv } from './server/sms.ts';
@@ -18,7 +19,7 @@ createApp({
   secret: AUTH_SECRET,
   messageKey,
   trustProxy: TRUST_PROXY === '1',
-  adminPhones: ADMIN_PHONES.split(',').map((p) => p.trim()).filter(Boolean),
+  adminPhones: ADMIN_PHONES.split(',').map((p) => p.trim()).filter(Boolean).map(normalizePhone),
   sendSms: sms.send,
   smsCountries: sms.countries,
 }).listen(Number(PORT), () => console.log(`API en el puerto ${PORT}${DATABASE_URL ? '' : ' (datos en memoria)'}`));

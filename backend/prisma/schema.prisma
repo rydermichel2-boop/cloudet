@@ -204,6 +204,7 @@ model Message {
   createdAt DateTime
 
   @@index([fromId, toId])
+  @@index([toId, createdAt])
 }
 
 model Notification {
