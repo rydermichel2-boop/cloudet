@@ -1,0 +1,21 @@
+# Para publicar con dominio y HTTPS. Se suma a compose.yaml (ver README).
+# La API queda en modo producción: hasta que haya proveedor de SMS no arranca, a propósito.
+services:
+  api:
+    environment:
+      NODE_ENV: production
+  web:
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?Definí SITE_ADDRESS con tu dominio en .env}
+    volumes:
+      # Guardan los certificados para no pedirlos de nuevo en cada reinicio.
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  caddy-data:
+  caddy-config:

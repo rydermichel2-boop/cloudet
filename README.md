@@ -61,7 +61,35 @@ docker compose logs -f api                        # códigos SMS
 ssh -L 8080:localhost:8080 usuario@tu-servidor    # desde tu compu; después abrí http://localhost:8080
 ```
 
-Los datos quedan en el volumen `db-data`. `docker compose down -v` los borra. Todavía no hay copias de seguridad automáticas.
+Los datos quedan en el volumen `db-data`. `docker compose down -v` los borra (las copias de `backups/` quedan).
+
+### Copias de seguridad
+
+El servicio `backup` copia la base al arrancar y después una vez por día en `backups/`. Guarda 14 días (se cambia con `BACKUP_KEEP_DAYS`).
+
+```bash
+ls -l backups/                  # ver las copias
+docker compose logs backup      # ver si alguna falló
+sudo sh deploy/restore.sh backups/tousapp-AAAAMMDD-HHMMSS.dump
+```
+
+Restaurar no borra la base actual: la deja como `tousapp_anterior_FECHA`. Cuando ya no la necesites: `docker compose exec db dropdb -U tousapp tousapp_anterior_FECHA`.
+
+Dos cosas que esto no cubre:
+
+- Las copias quedan en el mismo servidor. Si se pierde el disco, se pierden: bajalas seguido a otra máquina. Son de `root` y tienen datos personales.
+- El archivo `.env` no entra en la copia. Guardalo aparte: sin `MESSAGE_ENCRYPTION_KEY` los mensajes guardados no se pueden leer.
+
+### Publicar con dominio y HTTPS
+
+Con SMS simulado la API no arranca en este modo: se usa recién cuando haya proveedor.
+
+1. En tu proveedor de DNS, apuntá el dominio a la IP del VPS (registro A).
+2. Abrí los puertos 80 y 443 del servidor.
+3. En `.env`: `SITE_ADDRESS=tu-dominio.com` y `COMPOSE_FILE=compose.yaml:compose.prod.yaml`.
+4. `docker compose up -d --build`
+
+Caddy pide y renueva el certificado solo.
 
 ### Rutas
 

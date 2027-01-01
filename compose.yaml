@@ -34,6 +34,24 @@ services:
       migrate: { condition: service_completed_successfully }
     restart: unless-stopped
 
+  backup:
+    image: postgres:16-alpine
+    init: true
+    environment:
+      PGHOST: db
+      PGUSER: tousapp
+      PGDATABASE: tousapp
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./deploy/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    # Una copia al arrancar y después una por día. Si falla, reintenta en una hora.
+    entrypoint: ["/bin/sh", "-c", "while true; do if sh /backup.sh; then sleep 86400; else echo 'FALLÓ la copia'; sleep 3600; fi; done"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
   web:
     build: { context: ., target: web }
     ports:
