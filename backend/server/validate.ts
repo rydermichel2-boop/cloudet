@@ -1,4 +1,5 @@
 // Validación mínima sin dependencias. Reemplazar por esquemas Zod al instalar paquetes.
+import { isLocation, type Location, type MaybeLocation } from '../../shared/domain/geo.ts';
 import type { ItemData } from '../../shared/domain/catalog.ts';
 import { normalizeEmail, normalizePhone, type BusinessData } from '../../shared/domain/accounts.ts';
 
@@ -77,4 +78,19 @@ export function review(body: Record<string, unknown>): { rating: number; comment
   }
   if (typeof comment !== 'string' || comment.length > 1000) throw new HttpError(400, 'El comentario es demasiado largo.');
   return { rating, comment: comment.trim() };
+}
+
+/** Latitud y longitud, o las dos en null para quitar la ubicación. */
+export function location(body: Record<string, unknown>): MaybeLocation {
+  const { latitude, longitude } = body;
+  if (latitude === null && longitude === null) return { latitude, longitude };
+  if (!isLocation(latitude, longitude)) throw new HttpError(400, 'La ubicación no es válida.');
+  return { latitude, longitude } as Location;
+}
+
+/** `?lat=&lng=` opcionales; si viene uno, tienen que venir bien los dos. */
+export function queryLocation(params: URLSearchParams): Location | null {
+  if (!params.has('lat') && !params.has('lng')) return null;
+  const number = (key: string) => (params.get(key) ? Number(params.get(key)) : NaN);
+  return location({ latitude: number('lat'), longitude: number('lng') }) as Location;
 }

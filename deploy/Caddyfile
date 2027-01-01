@@ -1,15 +1,17 @@
 {$SITE_ADDRESS::80} {
 	header {
 		# La sesión se guarda en el navegador: no se permite cargar código de otros sitios.
-		Content-Security-Policy "default-src 'self'; img-src 'self' data:; font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+		Content-Security-Policy "default-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self' https://tile.openstreetmap.org; worker-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
-		Referrer-Policy no-referrer
+		# OpenStreetMap exige saber desde qué sitio se piden sus mapas (solo se envía el dominio).
+		Referrer-Policy strict-origin-when-cross-origin
 	}
 	handle /api/* {
 		reverse_proxy api:3000
 	}
 	handle {
+		encode zstd gzip
 		root * /srv
 		try_files {path} /index.html
 		file_server

@@ -55,6 +55,21 @@ export function planRoutes(context: Context): Record<string, Route> {
       return [200, productsToCsv(products), 'text/csv; charset=utf-8'];
     },
 
+    'PUT /api/me/location': async (request) => {
+      const shop = await requireBusiness(request);
+      const location = check.location(await readBody(request));
+      await store.setLocation(shop.id, location);
+      return [200, location];
+    },
+
+    'PUT /api/me/branches/:id': async (request, id) => {
+      const shop = await requireBusiness(request);
+      if ((await branches.get(id))?.businessId !== shop.id) throw new HttpError(404, 'No encontramos esa sucursal.');
+      const location = check.location(await readBody(request));
+      await branches.update(id, location);
+      return [200, location];
+    },
+
     'GET /api/me/branches': async (request) => [200, { branches: await branches.list({ businessId: (await requireBusiness(request)).id }) }],
 
     'POST /api/me/branches': async (request) => {

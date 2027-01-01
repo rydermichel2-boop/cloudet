@@ -72,4 +72,7 @@ summary { cursor: pointer; color: var(--awning); margin: .5rem 0; }
 .bubble { align-self: flex-start; max-width: 80%; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: .5rem .75rem; overflow-wrap: anywhere; }
 .bubble.mine { align-self: flex-end; background: #dcebe6; }
 .bubble img { max-width: 100%; }
+.map { height: min(60vh, 22rem); border: 1px solid var(--line); border-radius: 8px; margin: .75rem 0 .5rem; }
+.map .maplibregl-popup { z-index: 3; }
+.map-me { width: 14px; height: 14px; border: 3px solid #fff; border-radius: 50%; background: #1f6fd1; box-shadow: 0 0 0 2px #1f6fd1; pointer-events: none; }
 @media (max-width: 36rem) { .searchbar { grid-template-columns: 1fr; } h1 { font-size: 1.7rem; } }

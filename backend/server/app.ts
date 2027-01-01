@@ -12,6 +12,7 @@ import { commerceRoutes } from './commerce-routes.ts';
 import { planRoutes } from './plan-routes.ts';
 import { featuredStatus } from '../../shared/domain/extras.ts';
 import { createLimiter } from './limits.ts';
+import { withPlaces } from './places.ts';
 import { createChallenge, verifyCode } from './sms-code.ts';
 import { DuplicateError, type Purpose, type Store, type User } from './store.ts';
 import * as check from './validate.ts';
@@ -263,6 +264,7 @@ export function createApp({ store, secret, sendSms, now = () => new Date(), admi
       const params = new URL(request.url!, 'http://localhost').searchParams;
       const query = searchable(params.get('q') ?? '');
       if (query.length < 2 || query.length > 100) throw new HttpError(400, 'Escribí qué producto o servicio buscás.');
+      const here = check.queryLocation(params);
       const found = await store.searchItems(query, searchable(params.get('city') ?? ''), 500);
       const items = new Set<string>();
       const slugs = new Set<string>();
@@ -271,9 +273,10 @@ export function createApp({ store, secret, sendSms, now = () => new Date(), admi
         if (entry.itemId) items.add(entry.itemId);
         else slugs.add((await store.findBusinessById(entry.businessId))?.slug ?? '');
       }
-      const results = found.map((r) => ({ ...r, featured: items.has(r.id) || slugs.has(r.business.slug) }));
-      results.sort((x, y) => Number(y.featured) - Number(x.featured));
-      return [200, { results: results.slice(0, 50) }];
+      const results = await withPlaces(store, found.map((r) => ({ ...r, featured: items.has(r.id) || slugs.has(r.business.slug) })), here, now());
+      // Destacados primero; después, lo más cercano. Sin ubicación marcada, al final.
+      results.sort((x, y) => Number(y.featured) - Number(x.featured) || (x.distanceKm ?? Number.MAX_VALUE) - (y.distanceKm ?? Number.MAX_VALUE));
+      return [200, { results: results.slice(0, 50).map((r) => ({ ...r, distanceKm: r.distanceKm === null ? null : Math.round(r.distanceKm * 10) / 10 })) }];
     },
   };
 

@@ -21,7 +21,10 @@ export interface Message {
   id: string; fromId: string; toId: string; kind: 'text' | 'image'; mime: string | null; payload: string; createdAt: Date;
 }
 export interface Notification { id: string; userId: string; text: string; createdAt: Date }
-export interface Branch { id: string; businessId: string; name: string; address: string; city: string }
+export interface Branch {
+  id: string; businessId: string; name: string; address: string; city: string;
+  latitude?: number | null; longitude?: number | null;
+}
 export interface Downgrade { id: string; at: Date; plan: PlanId }
 
 export interface Tables {

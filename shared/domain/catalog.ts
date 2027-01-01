@@ -3,7 +3,7 @@ export interface ItemData { kind: ItemKind; name: string; description: string; p
 export type Item = ItemData & { id: string; businessId: string };
 export type SearchResult = ItemData & {
   id: string;
-  business: { businessName: string; slug: string; address: string; city: string };
+  business: { businessName: string; slug: string; address: string; city: string; latitude?: number | null; longitude?: number | null };
 };
 
 /** Para buscar sin distinguir mayúsculas ni tildes. */

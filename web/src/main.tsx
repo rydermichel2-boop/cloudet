@@ -10,7 +10,7 @@ import { Activity } from './pages/activity.tsx';
 import { Auth } from './pages/auth.tsx';
 import { Business } from './pages/business.tsx';
 import { Messages } from './pages/messages.tsx';
-import { Search, type LastSearch } from './pages/search.tsx';
+import { NO_SEARCH, Search, type LastSearch } from './pages/search.tsx';
 import { Shop } from './pages/shop.tsx';
 import type { Cart } from './items.tsx';
 import './styles.css';
@@ -31,10 +31,10 @@ function App() {
   const [error, setError] = useState('');
   const [page = '', param = ''] = useRoute();
   const [cart, setCart] = useState<Cart | null>(null);
-  const [last, setLast] = useState<LastSearch>({ q: '', city: '', results: null });
+  const [last, setLast] = useState<LastSearch>(NO_SEARCH);
 
   const leave = useCallback(() => {
-    setMe(null); setCart(null); setLast({ q: '', city: '', results: null }); location.hash = '';
+    setMe(null); setCart(null); setLast(NO_SEARCH); location.hash = '';
   }, []);
   const refresh = useCallback(async () => {
     try { setMe(await api.get<Me>('/me')); setError(''); }

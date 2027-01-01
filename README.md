@@ -15,7 +15,7 @@ El servidor cubre lo que figura abajo. Hay pantallas web (React y Vite); todaví
 - Los contactos guardados sin código de país (+54) todavía no se reconocen.
 
 ## Falta
-App móvil, Getnet, avisos push, mapa, chat en tiempo real (Socket.IO), proveedor de SMS,
+App móvil, Getnet, avisos push, chat en tiempo real (Socket.IO), proveedor de SMS,
 tipos compartidos con Zod, Redis y despliegue en el VPS.
 
 ## Etapa 1: base, API y registro
@@ -107,7 +107,9 @@ Caddy pide y renueva el certificado solo.
 | POST /api/me/items | kind (`product` o `service`), name, description, priceArs | Comercio |
 | PUT /api/me/items/:id | los mismos datos | Comercio |
 | DELETE /api/me/items/:id | | Comercio |
-| GET /api/search?q=&city= | | Sí |
+| GET /api/search?q=&city=&lat=&lng= | `lat` y `lng` opcionales, juntos | Sí |
+| PUT /api/me/location | latitude, longitude (los dos `null` para quitar) | Comercio |
+| PUT /api/me/branches/:id | latitude, longitude (ídem) | Comercio |
 | POST /api/orders | items: [{itemId, quantity}] | Sí |
 | GET /api/orders · GET /api/me/orders | compras propias · pedidos recibidos | Sí · Comercio |
 | POST /api/orders/:id/status | status (`in_process`, `delivered`, `cancelled`) | Comprador o comercio |
@@ -129,6 +131,7 @@ La sesión va en `Authorization: Bearer <token>` y dura hasta cerrar sesión o c
 
 ### Pendiente o sin probar
 
+- El mapa se probó con imágenes de prueba: falta verlo con los mapas reales de OpenStreetMap.
 - `prisma-store.ts` pasa los tests de la API en PostgreSQL 16. Las migraciones se aplicaron con `psql`; falta probar `npm run db:migrate` y `prisma migrate diff`.
 - La validación es propia; falta pasarla a Zod con tipos compartidos.
 - No hay proveedor de SMS: la API no arranca en producción.
@@ -139,8 +142,19 @@ La sesión va en `Authorization: Bearer <token>` y dura hasta cerrar sesión o c
 ### Catálogo
 
 - Productos y servicios se cuentan por separado. El límite de 30 del plan Gratis es para productos; los servicios no tienen tope de cantidad: en Gratis se limitan por los 15 turnos por mes (se aplicará al programar los turnos).
-- La búsqueda ignora mayúsculas y tildes, devuelve hasta 50 resultados con los destacados primero; todavía no ordena por cercanía.
+- La búsqueda ignora mayúsculas y tildes, devuelve hasta 50 resultados con los destacados primero y, si el comprador comparte su ubicación, después los más cercanos.
 - Los productos todavía no tienen fotos.
+
+### Mapa y cercanía
+
+- Cada comercio marca su local en **Mi comercio → Ubicación**, tocando el mapa o usando su ubicación si está ahí. No se convierten direcciones en coordenadas.
+- El mapa aparece en la búsqueda, cuando hay resultados. Las sucursales se ven solo con Premium vigente.
+- "Ordenar por cercanía" manda la ubicación del comprador redondeada a unos 100 m; no se guarda ni queda en registros. El navegador la entrega solo con HTTPS o en `localhost`.
+- La distancia es en línea recta. Los comercios sin ubicación van al final. Se ordena entre las 500 coincidencias más nuevas.
+- El filtro por ciudad mira la ciudad de la casa central: una sucursal de otra ciudad no aparece al filtrar por esa ciudad.
+- En una base que ya existe hay que correr `npm run db:migrate` (migración `0009_locations`). Con Docker lo hace el servicio `migrate`.
+
+**Antes de publicar: de dónde salen los mapas.** Hoy vienen de los servidores gratuitos de OpenStreetMap. Su [política de uso](https://operations.osmfoundation.org/policies/tiles/) no garantiza el servicio y advierte que a un servicio comercial le pueden cortar el acceso. Para publicar conviene un proveedor de mapas, pago o propio: se cambia en `web/src/map.tsx` (dirección y atribución) y en la `Content-Security-Policy` de `deploy/Caddyfile`. Quien provee los mapas ve la IP de cada usuario y la zona que está mirando.
 
 ### Pedidos y turnos
 

@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "node --experimental-strip-types --watch backend/server.ts",
-    "test": "node --experimental-strip-types --test tests/domain.test.ts backend/tests/auth.test.ts backend/tests/catalog.test.ts backend/tests/activity.test.ts backend/tests/social.test.ts backend/tests/extras.test.ts backend/tests/database.test.ts",
+    "test": "node --experimental-strip-types --test tests/domain.test.ts backend/tests/auth.test.ts backend/tests/catalog.test.ts backend/tests/activity.test.ts backend/tests/social.test.ts backend/tests/extras.test.ts backend/tests/database.test.ts backend/tests/location.test.ts",
     "prisma:generate": "prisma generate --schema backend/prisma/schema.prisma",
     "prisma:validate": "prisma validate --schema backend/prisma/schema.prisma",
     "db:migrate": "prisma migrate deploy --schema backend/prisma/schema.prisma",
@@ -21,6 +21,7 @@
     "@fontsource/bricolage-grotesque": "^6.0.3",
     "@prisma/adapter-pg": "^6.19.3",
     "@prisma/client": "^6",
+    "maplibre-gl": "^6.23.1",
     "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

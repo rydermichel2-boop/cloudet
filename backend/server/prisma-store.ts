@@ -64,6 +64,7 @@ export function prismaStore(connectionString = process.env.DATABASE_URL): Store 
     async deleteSession(tokenHash) { await db.session.deleteMany({ where: { tokenHash } }); },
     async deleteUserSessions(userId) { await db.session.deleteMany({ where: { userId } }); },
     createBusiness: (data) => unique(db.business.create({ data: { ...data, citySearch: searchable(data.city) } })),
+    async setLocation(id, location) { await db.business.update({ where: { id }, data: location }); },
     findBusinessByOwner: (ownerId) => db.business.findUnique({ where: { ownerId } }) as Promise<Business | null>,
     createItem: (item, max) => db.$transaction(async (tx) => {
       // Bloquea el comercio para que dos altas a la vez no superen el límite.
@@ -146,7 +147,7 @@ export function prismaStore(connectionString = process.env.DATABASE_URL): Store 
     async searchItems(query, city, limit) {
       const found = await db.item.findMany({
         where: { searchText: { contains: literal(query) }, ...(city ? { business: { citySearch: city } } : {}) },
-        select: { ...fields, business: { select: { businessName: true, slug: true, address: true, city: true } } },
+        select: { ...fields, business: { select: { businessName: true, slug: true, address: true, city: true, latitude: true, longitude: true } } },
         orderBy: { createdAt: 'desc' }, take: limit,
       });
       return found.map(({ businessId: _, ...result }) => result) as any;

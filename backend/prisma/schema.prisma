@@ -26,6 +26,8 @@ model Business {
   category     String
   address      String
   city         String
+  latitude     Float?
+  longitude    Float?
   slug         String    @unique
   citySearch   String    @default("")
   plan         String    @default("free")
@@ -219,6 +221,8 @@ model Branch {
   name       String
   address    String
   city       String
+  latitude   Float?
+  longitude  Float?
 }
 
 model Downgrade {

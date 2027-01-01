@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { quoteFeatured } from '../../../shared/domain/pricing.ts';
 import { api, type Me } from '../api.ts';
+import { LocationTab } from './location.tsx';
 import { Empty, Field, Form, Loaded, money, Price, toIso, useAction, useLoad, when } from '../ui.tsx';
 
-const TABS = { catalogo: 'Catálogo', cupones: 'Cupones', destacados: 'Destacados', equipo: 'Equipo y sucursales', plan: 'Plan' };
+const TABS = { catalogo: 'Catálogo', cupones: 'Cupones', destacados: 'Destacados', ubicacion: 'Ubicación', equipo: 'Equipo y sucursales', plan: 'Plan' };
 const PLAN: Record<string, string> = { free: 'Gratis', starter: 'Starter', premium: 'Premium' };
 const FEATURED: Record<string, string> = { pending: 'Esperando confirmación del pago', active: 'Activo', expired: 'Vencido', cancelled: 'Cancelado', rejected: 'Rechazado' };
 
@@ -19,6 +20,7 @@ export function Business({ me, tab }: { me: Me; tab: string }) {
       {current === 'catalogo' && <Catalog />}
       {current === 'cupones' && <Coupons />}
       {current === 'destacados' && <Featured />}
+      {current === 'ubicacion' && <LocationTab />}
       {current === 'equipo' && <Team />}
       {current === 'plan' && <Plan />}
     </>

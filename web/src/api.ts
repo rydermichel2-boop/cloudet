@@ -1,7 +1,7 @@
 export interface Me {
   id: string; phone: string; email: string; type: 'person' | 'business';
   isAdmin: boolean;
-  business: { businessName: string; slug: string; category: string; address: string; city: string } | null;
+  business: { businessName: string; slug: string; category: string; address: string; city: string; latitude: number | null; longitude: number | null } | null;
 }
 
 const KEY = 'tousapp.token';

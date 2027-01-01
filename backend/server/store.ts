@@ -5,11 +5,12 @@ import type { OrderStatus } from '../../shared/domain/activity.ts';
 import type { Order, Review, ServiceBooking } from '../../shared/domain/records.ts';
 import type { Tables } from '../../shared/domain/extras.ts';
 import { assignStaff, type StaffMember } from '../../shared/domain/staff.ts';
+import type { MaybeLocation } from '../../shared/domain/geo.ts';
 import { searchable, type Item, type ItemData, type SearchResult } from '../../shared/domain/catalog.ts';
 
 export type Purpose = 'register' | 'reset';
 export interface User { id: string; phone: string; email: string; passwordHash: string }
-export type Business = BusinessData & { id: string; ownerId: string; plan: PlanId; paidUntil: Date | null; sellerLimit: number | null };
+export type Business = BusinessData & { id: string; ownerId: string; plan: PlanId; paidUntil: Date | null; sellerLimit: number | null; latitude?: number | null; longitude?: number | null };
 export type StoredChallenge = Challenge & { sentAt: Date };
 
 export type Owner = { customerId: string } | { businessId: string };
@@ -47,6 +48,7 @@ export interface Store {
   deleteSession(tokenHash: string): Promise<void>;
   deleteUserSessions(userId: string): Promise<void>;
   createBusiness(business: Business): Promise<void>;
+  setLocation(businessId: string, location: MaybeLocation): Promise<void>;
   findBusinessByOwner(ownerId: string): Promise<Business | null>;
   /** Cuenta los del mismo tipo y guarda en un solo paso; devuelve false si ya se llegó a `max`. */
   createItem(item: Item, max: number): Promise<boolean>;
@@ -150,6 +152,7 @@ export function memoryStore(): Store {
       }
       businesses.set(business.id, { ...business });
     },
+    async setLocation(id, location) { const b = businesses.get(id); if (b) businesses.set(id, { ...b, ...location }); },
     async findBusinessByOwner(ownerId) { return [...businesses.values()].find((b) => b.ownerId === ownerId) ?? null; },
     async createItem(item, max) {
       if (ofBusiness(item.businessId).filter((i) => i.kind === item.kind).length >= max) return false;
@@ -166,8 +169,8 @@ export function memoryStore(): Store {
         const shop = businesses.get(businessId)!;
         if (!searchable(`${item.name} ${item.description}`).includes(query)) continue;
         if (city && searchable(shop.city) !== city) continue;
-        const { businessName, slug, address } = shop;
-        results.push({ ...item, business: { businessName, slug, address, city: shop.city } });
+        const { businessName, slug, address, latitude = null, longitude = null } = shop;
+        results.push({ ...item, business: { businessName, slug, address, city: shop.city, latitude, longitude } });
       }
       return results.slice(0, limit);
     },
