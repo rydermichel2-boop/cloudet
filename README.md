@@ -164,7 +164,7 @@ La sesión va en `Authorization: Bearer <token>` y dura hasta cerrar sesión o c
 ### Pendiente o sin probar
 
 - El mapa se probó con imágenes de prueba: falta verlo con los mapas reales de OpenStreetMap.
-- `prisma-store.ts` pasa los tests de la API en PostgreSQL 16. Las migraciones se aplicaron con `psql`; falta probar `npm run db:migrate` y `prisma migrate diff`.
+- GitHub comprueba en cada cambio (`.github/workflows/verificar.yml`) las pruebas en PostgreSQL 16, las migraciones, el despliegue con Docker y la preparación de un Ubuntu sin Docker. Falta verlo en un VPS real, con dominio propio.
 - La validación es propia; falta pasarla a Zod con tipos compartidos.
 - El envío por Twilio se probó con un Twilio simulado: falta probarlo con una cuenta real.
 - Límites en memoria (se reinician con la API): 5 códigos por hora por número y 10 por IP; 5 ingresos fallidos cada 15 minutos por número y 30 por IP; por cuenta, 300 pedidos y 60 mensajes por minuto, 100 fotos por día y 10 sincronizaciones de agenda por hora. Detrás de un proxy inverso hay que definir `TRUST_PROXY=1`.
